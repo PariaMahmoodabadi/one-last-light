@@ -7,11 +7,15 @@ signal picked_up(survivor: Survivor)
 signal transported(survivor: Survivor)
 signal lost(survivor: Survivor)
 
-enum State { ACTIVE, ON_MAIN_BOAT, ON_EMERGENCY_BOAT, DELIVERED, LOST }
+enum State { ACTIVE, ON_BOAT, DELIVERED, LOST }
 
 @export var oxygen_duration: float = 120.0
 @export var survivor_id: int = 1
 @export var visibility_memory_duration: float = 3.0
+
+## Oxygen warning levels in seconds remaining. The map label and the HUD hearts share them.
+const WARNING_SECONDS := 55.0
+const CRITICAL_SECONDS := 30.0
 
 var oxygen_remaining: float = 120.0
 var discovered: bool = false
@@ -61,17 +65,17 @@ func discover() -> void:
 	queue_redraw()
 
 
-func pick_up(emergency: bool = false) -> bool:
+func pick_up() -> bool:
 	if state != State.ACTIVE or oxygen_remaining <= 0.0:
 		return false
-	state = State.ON_EMERGENCY_BOAT if emergency else State.ON_MAIN_BOAT
+	state = State.ON_BOAT
 	_hide_contact()
 	picked_up.emit(self)
 	return true
 
 
 func deliver() -> void:
-	if state != State.ON_MAIN_BOAT and state != State.ON_EMERGENCY_BOAT:
+	if state != State.ON_BOAT:
 		return
 	state = State.DELIVERED
 	transported.emit(self)
@@ -92,9 +96,9 @@ func _hide_contact() -> void:
 
 func _draw() -> void:
 	var indicator_color := Color("87dfa3")
-	if oxygen_remaining <= 30.0:
+	if oxygen_remaining <= CRITICAL_SECONDS:
 		indicator_color = Color("fa877a")
-	elif oxygen_remaining <= 55.0:
+	elif oxygen_remaining <= WARNING_SECONDS:
 		indicator_color = Color("ffdc70")
 	if _pulse_time > 0.0:
 		draw_arc(Vector2.ZERO, 12.0 + (1.0 - _pulse_time) * 28.0, 0.0, TAU, 36, Color(indicator_color, _pulse_time * 0.7), 1.5, true)

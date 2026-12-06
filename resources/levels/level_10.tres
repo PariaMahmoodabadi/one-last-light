@@ -1,0 +1,73 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/level_definition.gd" id="1_level"]
+[ext_resource type="Script" path="res://scripts/survivor_spec.gd" id="2_spec"]
+
+[sub_resource type="Resource" id="Resource_s1"]
+script = ExtResource("2_spec")
+survivor_id = 1
+position = Vector2(140, 190)
+oxygen_seconds = 30
+
+[sub_resource type="Resource" id="Resource_s2"]
+script = ExtResource("2_spec")
+survivor_id = 2
+position = Vector2(130, 500)
+oxygen_seconds = 40
+
+[sub_resource type="Resource" id="Resource_s3"]
+script = ExtResource("2_spec")
+survivor_id = 3
+position = Vector2(400, 220)
+oxygen_seconds = 55
+
+[sub_resource type="Resource" id="Resource_s4"]
+script = ExtResource("2_spec")
+survivor_id = 4
+position = Vector2(430, 480)
+oxygen_seconds = 70
+
+[sub_resource type="Resource" id="Resource_s5"]
+script = ExtResource("2_spec")
+survivor_id = 5
+position = Vector2(650, 190)
+oxygen_seconds = 90
+
+[sub_resource type="Resource" id="Resource_s6"]
+script = ExtResource("2_spec")
+survivor_id = 6
+position = Vector2(700, 520)
+oxygen_seconds = 115
+
+[sub_resource type="Resource" id="Resource_s7"]
+script = ExtResource("2_spec")
+survivor_id = 7
+position = Vector2(280, 350)
+oxygen_seconds = 140
+
+[sub_resource type="Resource" id="Resource_s8"]
+script = ExtResource("2_spec")
+survivor_id = 8
+position = Vector2(80, 330)
+oxygen_seconds = 45
+last_signal = true
+
+[resource]
+script = ExtResource("1_level")
+level_number = 10
+title = "One Last Light"
+survivors = Array[ExtResource("2_spec")]([SubResource("Resource_s1"), SubResource("Resource_s2"), SubResource("Resource_s3"), SubResource("Resource_s4"), SubResource("Resource_s5"), SubResource("Resource_s6"), SubResource("Resource_s7"), SubResource("Resource_s8")])
+time_limit = 420
+allowed_losses = 2
+show_mouse_cue = false
+intro_text = "The longest night. Keep the light burning until everyone is home."
+teaser = "The longest night. One last rescue."
+finale = true
+darkness = 0.5
+darkness_end = 1.0
+darkness_ramp_seconds = 120.0
+flare_interval = 7.0
+min_spacing = 145.0
+search_seconds = 3.0
+air_order = 1
+reward_scale = 1.5

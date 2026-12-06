@@ -1,0 +1,63 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/level_definition.gd" id="1_level"]
+[ext_resource type="Script" path="res://scripts/survivor_spec.gd" id="2_spec"]
+
+[sub_resource type="Resource" id="Resource_s1"]
+script = ExtResource("2_spec")
+survivor_id = 1
+position = Vector2(130, 170)
+oxygen_seconds = 30
+
+[sub_resource type="Resource" id="Resource_s2"]
+script = ExtResource("2_spec")
+survivor_id = 2
+position = Vector2(120, 500)
+oxygen_seconds = 40
+
+[sub_resource type="Resource" id="Resource_s3"]
+script = ExtResource("2_spec")
+survivor_id = 3
+position = Vector2(420, 240)
+oxygen_seconds = 55
+
+[sub_resource type="Resource" id="Resource_s4"]
+script = ExtResource("2_spec")
+survivor_id = 4
+position = Vector2(470, 500)
+oxygen_seconds = 70
+
+[sub_resource type="Resource" id="Resource_s5"]
+script = ExtResource("2_spec")
+survivor_id = 5
+position = Vector2(640, 180)
+oxygen_seconds = 90
+
+[sub_resource type="Resource" id="Resource_s6"]
+script = ExtResource("2_spec")
+survivor_id = 6
+position = Vector2(720, 515)
+oxygen_seconds = 115
+
+[sub_resource type="Resource" id="Resource_s7"]
+script = ExtResource("2_spec")
+survivor_id = 7
+position = Vector2(280, 340)
+oxygen_seconds = 140
+
+[resource]
+script = ExtResource("1_level")
+level_number = 7
+title = "Distress Signal"
+survivors = Array[ExtResource("2_spec")]([SubResource("Resource_s1"), SubResource("Resource_s2"), SubResource("Resource_s3"), SubResource("Resource_s4"), SubResource("Resource_s5"), SubResource("Resource_s6"), SubResource("Resource_s7")])
+time_limit = 300
+allowed_losses = 2
+show_mouse_cue = false
+intro_text = "Flares in every corner of the chart. The one with the least air goes first."
+teaser = "Distress flares across the whole chart. Who do you save first?"
+darkness = 0.35
+flare_interval = 4.0
+min_spacing = 160.0
+search_seconds = 2.0
+air_order = 1
+reward_scale = 1.5

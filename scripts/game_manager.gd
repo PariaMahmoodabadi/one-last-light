@@ -1,7 +1,8 @@
 class_name RescueGameManager
 extends Node
-## Runs the five-level campaign: builds each level from its LevelDefinition, coordinates pickup and
-## delivery, applies the win and fail rules, and owns the economy between levels.
+## Runs the ten-level campaign: builds each level from its LevelDefinition, coordinates pickup and
+## delivery (by the boat and the Rescue Dinghy), applies the win and fail rules, the night and the
+## finale's last signal, and owns the economy between levels.
 
 signal state_changed
 signal notification(message: String, tone: String)
@@ -24,6 +25,11 @@ signal boat_full_refused
 signal survivor_critical(survivor: Survivor)
 ## The Oxygen Boost was used: every survivor in the water got extra seconds.
 signal boost_applied(seconds: float)
+## A last-signal survivor is now in the water (the finale's twist).
+signal last_signal_raised(survivor: Survivor)
+## The Rescue Dinghy took a survivor aboard / landed them at the harbor.
+signal dinghy_pickup(survivor: Survivor)
+signal dinghy_delivered(survivor: Survivor)
 
 enum Result { NONE, VICTORY, SURVIVOR_LOST, TIME_RAN_OUT }
 
@@ -36,6 +42,11 @@ const SURVIVOR_SCENE := preload("res://scenes/survivor.tscn")
 	preload("res://resources/levels/level_3.tres"),
 	preload("res://resources/levels/level_4.tres"),
 	preload("res://resources/levels/level_5.tres"),
+	preload("res://resources/levels/level_6.tres"),
+	preload("res://resources/levels/level_7.tres"),
+	preload("res://resources/levels/level_8.tres"),
+	preload("res://resources/levels/level_9.tres"),
+	preload("res://resources/levels/level_10.tres"),
 ]
 @export var boat_spawn: Vector2 = Vector2(1020, 342)
 ## Every attempt scatters the survivors at random (see SurvivorLayout). Off: the level file's spots.
@@ -45,6 +56,7 @@ var boat: RescueBoat
 var lighthouse: Lighthouse
 var harbor: Harbor
 var survivor_root: Node2D
+var dinghy: RescueDinghy
 var survivors: Array[Survivor] = []
 var clock := LevelClock.new()
 var level_index: int = 0
@@ -65,6 +77,18 @@ var boost_armed: bool = false
 const BOOST_SECONDS := 15.0
 var _warning_cooldown: float = 0.0
 var layout: SurvivorLayout
+## How dark the sea is right now (0 = clear night). Follows the level's ramp while the round runs.
+var darkness: float = 0.0
+## A round is prepared and its countdown is playing: no shopping, nothing running yet.
+var countdown_pending: bool = false
+## Filled when a level is won: the rating held before this attempt, whether this was the first win
+## (which unlocks the next level), the shop items that win made buyable, and whether it opened the shop.
+var level_previous_best: int = 0
+var level_first_clear: bool = false
+var unlocked_items: Array[String] = []
+var shop_just_opened: bool = false
+## The dinghy waits this far from the harbor's centre, beside the dock.
+const DINGHY_DOCK_OFFSET := Vector2(22, 40)
 ## Seconds a player needs before the boat can move in a level whose boat waits (mouse + delay + sail-in).
 const WAIT_MOUSE_SECONDS := 1.0
 const WAIT_SAIL_IN_SECONDS := 3.0
@@ -91,6 +115,12 @@ func configure(player: RescueBoat, beacon: Lighthouse, dock: Harbor, spawn_root:
 	harbor = dock
 	survivor_root = spawn_root
 	layout = SurvivorLayout.new(spawn_root.get_parent())
+	var hull := (boat.get_node("CollisionShape2D") as CollisionShape2D).shape as CircleShape2D
+	dinghy = RescueDinghy.new()
+	spawn_root.get_parent().add_child(dinghy)
+	dinghy.setup(harbor.global_position + DINGHY_DOCK_OFFSET, harbor.global_position, RoutePlanner.new(boat, spawn_root.get_parent(), hull.radius * 0.6, 6.0))
+	dinghy.survivor_taken.connect(_on_dinghy_pickup)
+	dinghy.survivor_landed.connect(_on_dinghy_delivered)
 	economy.reset_campaign()
 	load_level(0)
 
@@ -121,7 +151,10 @@ func load_level(index: int) -> void:
 	level_points = 0
 	any_critical = false
 	boost_armed = false
+	countdown_pending = false
+	_clear_win_report()
 	clock.reset(level.time_limit)
+	_apply_darkness(level.darkness_at(0.0))
 	apply_upgrades()
 	_set_running(false)
 	level_loaded.emit(level)
@@ -143,6 +176,8 @@ func _process(delta: float) -> void:
 	if level.time_limit_enabled and time_remaining <= 0.0:
 		_end_round(Result.TIME_RAN_OUT)
 		return
+	_apply_darkness(level.darkness_at(elapsed_time))
+	_check_last_signal()
 	_warning_cooldown = maxf(0.0, _warning_cooldown - delta)
 	for survivor in survivors:
 		if survivor.state != Survivor.State.ACTIVE:
@@ -170,15 +205,23 @@ func prepare_round() -> void:
 	level_stars = 0
 	level_points = 0
 	any_critical = false
+	_clear_win_report()
 	clock.reset(level.time_limit)
 	_warning_cooldown = 0.0
 	boat.reset_boat(boat_spawn)
+	_apply_darkness(level.darkness_at(0.0))
 	apply_upgrades()
 	_scatter_survivors()
-	for survivor in survivors:
-		survivor.reset_survivor()
+	for index in range(survivors.size()):
+		survivors[index].reset_survivor()
+		if level.survivors[index].last_signal:
+			survivors[index].set_dormant()
+	dinghy.reset()
+	if dinghy.enabled:
+		dinghy.router.warm_up()
 	lighthouse.point_at(harbor.global_position)
 	_set_running(false)
+	countdown_pending = true
 	round_prepared.emit()
 	state_changed.emit()
 
@@ -187,6 +230,7 @@ func prepare_round() -> void:
 func begin_round() -> void:
 	if round_active:
 		return
+	countdown_pending = false
 	_set_running(true)
 	round_started.emit()
 	state_changed.emit()
@@ -242,6 +286,25 @@ func active_count() -> int:
 	return count
 
 
+## Survivors the player knows about: everyone except a last signal that has not gone up yet.
+func revealed_total() -> int:
+	var count := 0
+	for survivor in survivors:
+		if survivor.state != Survivor.State.DORMANT:
+			count += 1
+	return count
+
+
+## Deliveries needed to win among the survivors revealed so far (the HUD's gold tick).
+func revealed_required() -> int:
+	return maxi(revealed_total() - level.allowed_losses, 0)
+
+
+## Survivors aboard the boat or the dinghy (safe, not delivered yet).
+func aboard_count() -> int:
+	return boat.passengers.size() + (dinghy.carrying() if dinghy != null else 0)
+
+
 func context_hint() -> String:
 	if not round_active:
 		return ""
@@ -266,7 +329,10 @@ func _scatter_survivors() -> void:
 		for spec in specs:
 			budgets.append(spec.oxygen_seconds)
 		var wait := WAIT_MOUSE_SECONDS + level.boat_delay_after_mouse + WAIT_SAIL_IN_SECONDS if level.boat_waits_for_mouse else 0.0
-		pairs = layout.generate(budgets, harbor.global_position, lighthouse.global_position, boat.base_speed, wait, level.show_mouse_cue)
+		pairs = layout.generate(budgets, harbor.global_position, lighthouse.global_position, boat.base_speed, wait, level.show_mouse_cue, layout_options())
+		if pairs.size() != specs.size():
+			push_warning("Level %d: no random layout satisfied every rule; using the level file's layout." % level.level_number)
+			pairs = []
 	for index in range(survivors.size()):
 		if index < pairs.size():
 			survivors[index].configure(pairs[index]["position"], pairs[index]["oxygen"])
@@ -274,10 +340,96 @@ func _scatter_survivors() -> void:
 			survivors[index].configure(specs[index].position, specs[index].oxygen_seconds)
 
 
-## The boat and the lighthouse take their values from what the economy owns.
+## What the level asks of the random layout (all defaults in Levels 1-5).
+func layout_options() -> Dictionary:
+	var options := {}
+	if not is_equal_approx(level.min_spacing, SurvivorLayout.MIN_SPACING):
+		options["spacing"] = level.min_spacing
+	if level.cluster_size > 1:
+		options["cluster"] = level.cluster_size
+	if level.air_order == LevelDefinition.AirOrder.MOST_URGENT_FIRST:
+		options["urgent"] = true
+	if level.search_seconds > 0.0:
+		options["search"] = level.search_seconds
+	if level.last_signal_count() > 0:
+		var reserve: Array = []
+		for spec in level.survivors:
+			reserve.append(spec.last_signal)
+		options["reserve"] = reserve
+	return options
+
+
+## The boat, the lighthouse and the dinghy take their values from the tiers the economy owns. Each
+## value is set from the tier level (never added to), so calling this again changes nothing.
 func apply_upgrades() -> void:
 	boat.apply_upgrades(economy.capacity, economy.speed_level)
 	lighthouse.apply_light_level(economy.light_level)
+	if dinghy != null:
+		dinghy.enabled = economy.has_dinghy
+		dinghy.visible = dinghy.enabled
+
+
+func _apply_darkness(value: float) -> void:
+	darkness = value
+	lighthouse.set_darkness(value)
+
+
+## The finale's twist: once nobody else is in the water, every last-signal survivor goes in, with
+## air fitted to where the boat is at that moment (it may have to unload first).
+func _check_last_signal() -> void:
+	if not round_active:
+		return
+	var dormant: Array[Survivor] = []
+	for survivor in survivors:
+		if survivor.state == Survivor.State.ACTIVE:
+			return
+		if survivor.state == Survivor.State.DORMANT:
+			dormant.append(survivor)
+	for survivor in dormant:
+		var air := SurvivorLayout.fit_signal_air(survivor.base_oxygen, boat.global_position, survivor.global_position, harbor.global_position, boat.base_speed, level.search_seconds)
+		survivor.awaken(air)
+		last_signal_raised.emit(survivor)
+		notification.emit("A last signal! Someone is still out there · air %s." % survivor.air_text(), "warning")
+	if not dormant.is_empty():
+		state_changed.emit()
+
+
+## --- Rescue Dinghy ---------------------------------------------------------------------------
+
+## Why the dinghy cannot fetch this survivor now ("" if it can). See RescueDinghy.refusal.
+func dinghy_refusal(survivor: Survivor) -> String:
+	if not round_active:
+		return "round"
+	return dinghy.refusal(survivor)
+
+
+func dispatch_dinghy(survivor: Survivor) -> bool:
+	if get_tree().paused or dinghy_refusal(survivor) != "":
+		return false
+	dinghy.dispatch(survivor)
+	notification.emit("Dinghy launched for survivor %02d." % survivor.survivor_id, "info")
+	state_changed.emit()
+	return true
+
+
+func _on_dinghy_pickup(survivor: Survivor) -> void:
+	if not round_active:
+		return
+	if survivor.is_critical():
+		any_critical = true
+	notification.emit("The dinghy has survivor %02d. Bringing them home." % survivor.survivor_id, "success")
+	dinghy_pickup.emit(survivor)
+	state_changed.emit()
+
+
+func _on_dinghy_delivered(survivor: Survivor) -> void:
+	if not round_active:
+		return
+	delivered_count += 1
+	notification.emit("The dinghy delivered survivor %02d to the harbor." % survivor.survivor_id, "success")
+	dinghy_delivered.emit(survivor)
+	state_changed.emit()
+	_check_round_completion()
 
 
 ## The shop sells for the furthest level the player has opened (replaying an early level does not
@@ -286,22 +438,35 @@ func next_level_number() -> int:
 	return highest_unlocked()
 
 
-## The shop is open between levels: after a won level, before moving on.
+## The shop opens for good once Level 3 is unlocked (the first win of Level 2).
+func shop_unlocked() -> bool:
+	return highest_unlocked() >= ShopCatalog.SHOP_UNLOCK_LEVEL
+
+
+## The shop is open between levels: after a won level and on the level map. Never during a level,
+## its countdown, on the GAME LOST screen or on the campaign summary.
 func can_shop() -> bool:
-	return result == Result.VICTORY and not round_active and not campaign_complete
+	return shop_unlocked() and not round_active and not countdown_pending and not campaign_complete \
+		and result != Result.SURVIVOR_LOST and result != Result.TIME_RAN_OUT
 
 
 func shop_status(id: String) -> String:
 	return economy.status(id, next_level_number())
 
 
+## Buys the next tier of an upgrade. The single authority for every purchase: a second press, a
+## locked or maxed upgrade, too few points or a closed shop is refused and costs nothing.
 func buy(id: String) -> bool:
 	if not can_shop():
 		return false
 	if not economy.purchase(id, next_level_number()):
 		return false
 	apply_upgrades()
-	notification.emit("%s bought." % ShopCatalog.title_of(id), "success")
+	var level := economy.level_of(id)
+	if ShopCatalog.is_tiered(id):
+		notification.emit("%s upgraded to level %d/%d." % [ShopCatalog.title_of(id), level, ShopCatalog.max_level(id)], "success")
+	else:
+		notification.emit("%s bought." % ShopCatalog.title_of(id), "success")
 	state_changed.emit()
 	return true
 
@@ -317,9 +482,17 @@ func rate_attempt() -> int:
 	return rating
 
 
-## Uses the armed Oxygen Boost: +15 s for every survivor still in the water. Once per campaign.
+## The Oxygen Boost can be used right now: a running level, the boost brought along and still owned,
+## and someone alive in the water to give the air to. Survivors aboard, home or lost do not count,
+## and neither does a last signal that has not gone up yet.
+func can_use_boost() -> bool:
+	return round_active and boost_armed and economy.has_boost and active_count() > 0
+
+
+## Uses the armed Oxygen Boost: +15 s for every survivor still in the water. Once per campaign. With
+## nobody in the water it does nothing and the boost is kept for later.
 func activate_boost() -> bool:
-	if not round_active or not boost_armed or not economy.use_boost():
+	if not can_use_boost() or not economy.use_boost():
 		return false
 	boost_armed = false
 	for survivor in survivors:
@@ -364,6 +537,17 @@ func select_level(number: int) -> bool:
 func abort_round() -> void:
 	_set_running(false)
 	result = Result.NONE
+	countdown_pending = false
+	state_changed.emit()
+
+
+## The level map is open: nothing runs and nothing is pending, so the shop may open there.
+func return_to_map() -> void:
+	if round_active:
+		_set_running(false)
+	result = Result.NONE
+	countdown_pending = false
+	campaign_complete = false
 	state_changed.emit()
 
 
@@ -393,13 +577,26 @@ func _end_round(outcome: Result) -> void:
 	if not round_active:
 		return
 	result = outcome
+	countdown_pending = false
 	_set_running(false)
 	if outcome == Result.VICTORY:
 		level_stars = rate_attempt()
-		level_points = economy.commit_level(level_number, level_stars, delivered_count)
+		level_previous_best = int(economy.best_stars.get(level_number, 0))
+		level_first_clear = level_previous_best == 0
+		level_points = economy.commit_level(level_number, level_stars, delivered_count, level.reward_scale)
 		campaign_complete = is_last_level
+		if level_first_clear and not is_last_level:
+			unlocked_items = ShopCatalog.unlocking_at(level_number + 1)
+			shop_just_opened = level_number + 1 == ShopCatalog.SHOP_UNLOCK_LEVEL
 	state_changed.emit()
 	round_ended.emit()
+
+
+func _clear_win_report() -> void:
+	level_previous_best = 0
+	level_first_clear = false
+	unlocked_items.clear()
+	shop_just_opened = false
 
 
 func _set_running(running: bool) -> void:
@@ -407,6 +604,9 @@ func _set_running(running: bool) -> void:
 	boat.controls_enabled = running
 	boat.velocity = Vector2.ZERO
 	lighthouse.enabled = running
+	if dinghy != null:
+		dinghy.running = running
+		dinghy.queue_redraw()
 	for survivor in survivors:
 		survivor.set_process(running)
 

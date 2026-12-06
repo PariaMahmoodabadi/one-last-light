@@ -1,7 +1,8 @@
 class_name RoutePlanner
 extends RefCounted
-## Test support: visibility graph over the level's static colliders, queried with the real boat hull.
-## Every edge is checked with the boat's own physics body, so routes are collision-free by construction.
+## Visibility graph over the level's static colliders, queried with the real boat hull. Every edge is
+## checked with the boat's own physics body, so routes are collision-free by construction.
+## Used by the Rescue Dinghy to find its way, and by the balance suite's bot.
 
 const CIRCLE_STEPS := 12
 const CLEARANCE := 2.0
@@ -41,6 +42,12 @@ func route(start: Vector2, finish: Vector2) -> PackedVector2Array:
 	if not path.is_empty():
 		path.remove_at(0)
 	return path
+
+
+## Builds the graph now (about a tenth of a second), so the first route later costs nothing.
+func warm_up() -> void:
+	if not _built:
+		_build_graph()
 
 
 func _add_endpoint(point: Vector2) -> int:

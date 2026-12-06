@@ -1,0 +1,70 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/level_definition.gd" id="1_level"]
+[ext_resource type="Script" path="res://scripts/survivor_spec.gd" id="2_spec"]
+
+[sub_resource type="Resource" id="Resource_s1"]
+script = ExtResource("2_spec")
+survivor_id = 1
+position = Vector2(120, 200)
+oxygen_seconds = 35
+
+[sub_resource type="Resource" id="Resource_s2"]
+script = ExtResource("2_spec")
+survivor_id = 2
+position = Vector2(150, 300)
+oxygen_seconds = 45
+
+[sub_resource type="Resource" id="Resource_s3"]
+script = ExtResource("2_spec")
+survivor_id = 3
+position = Vector2(310, 170)
+oxygen_seconds = 55
+
+[sub_resource type="Resource" id="Resource_s4"]
+script = ExtResource("2_spec")
+survivor_id = 4
+position = Vector2(110, 470)
+oxygen_seconds = 70
+
+[sub_resource type="Resource" id="Resource_s5"]
+script = ExtResource("2_spec")
+survivor_id = 5
+position = Vector2(230, 515)
+oxygen_seconds = 85
+
+[sub_resource type="Resource" id="Resource_s6"]
+script = ExtResource("2_spec")
+survivor_id = 6
+position = Vector2(420, 430)
+oxygen_seconds = 100
+
+[sub_resource type="Resource" id="Resource_s7"]
+script = ExtResource("2_spec")
+survivor_id = 7
+position = Vector2(500, 520)
+oxygen_seconds = 120
+
+[sub_resource type="Resource" id="Resource_s8"]
+script = ExtResource("2_spec")
+survivor_id = 8
+position = Vector2(420, 230)
+oxygen_seconds = 145
+
+[resource]
+script = ExtResource("1_level")
+level_number = 9
+title = "The Breaking Point"
+survivors = Array[ExtResource("2_spec")]([SubResource("Resource_s1"), SubResource("Resource_s2"), SubResource("Resource_s3"), SubResource("Resource_s4"), SubResource("Resource_s5"), SubResource("Resource_s6"), SubResource("Resource_s7"), SubResource("Resource_s8")])
+time_limit = 420
+allowed_losses = 2
+show_mouse_cue = false
+intro_text = "A ship has broken apart far out. Its people drift together in groups."
+teaser = "A ship has broken apart. Whole groups are in the water."
+darkness = 0.45
+flare_interval = 8.0
+min_spacing = 100.0
+cluster_size = 3
+search_seconds = 3.0
+air_order = 1
+reward_scale = 1.5

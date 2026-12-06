@@ -529,8 +529,8 @@ func _check_replay() -> void:
 	_expect(manager.points == 200 and manager.result == RescueGameManager.Result.VICTORY and main.get("_menu") != null,
 		"(setup) Level 1 was delivered: 200 Light Points banked and the completion screen is open")
 	# Test fixture: arrive at Level 2 already owning upgrades, so the replays can prove they last.
-	manager.economy.owned["capacity_1"] = true
-	manager.economy.owned["speed_1"] = true
+	manager.economy.levels["capacity"] = 1
+	manager.economy.levels["engine"] = 1
 	_find_button("ContinueButton").pressed.emit()
 	while _intro_active():
 		_step(dt)

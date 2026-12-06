@@ -12,6 +12,11 @@ const CRACK := Color("0d1c29")
 const TEXT_COLOR := Color("ffd0d3")
 const HEART_SIZE := Vector2(150, 140)
 const CENTER := Vector2(576, 300)
+## The caption sits under the heart, below the LIGHTHOUSE name on the chart (it used to print
+## straight across it), with a dark outline so it reads over anything the dim lets through.
+const CAPTION_BASELINE := CENTER.y + 150.0
+const CAPTION_SIZE := 26
+const CAPTION_OUTLINE := 8
 
 const RISE := 0.40 ## Heart grows in from small and slightly low.
 const HOLD := 0.25
@@ -96,8 +101,21 @@ func _draw() -> void:
 				draw_polyline(LifeHeart.closed(piece), Color(OUTLINE, alpha), 2.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if caption != "":
-		draw_string(ThemeDB.fallback_font, Vector2(0, CENTER.y + 120), caption, HORIZONTAL_ALIGNMENT_CENTER, 1152, 26,
-			Color(TEXT_COLOR, clampf(elapsed / RISE, 0.0, 1.0) * fade_out))
+		var text_alpha := clampf(elapsed / RISE, 0.0, 1.0) * fade_out
+		var font := ThemeDB.fallback_font
+		draw_string_outline(font, Vector2(0, CAPTION_BASELINE), caption, HORIZONTAL_ALIGNMENT_CENTER, 1152, CAPTION_SIZE,
+			CAPTION_OUTLINE, Color(CRACK, text_alpha))
+		draw_string(font, Vector2(0, CAPTION_BASELINE), caption, HORIZONTAL_ALIGNMENT_CENTER, 1152, CAPTION_SIZE,
+			Color(TEXT_COLOR, text_alpha))
+
+
+## Where the caption is drawn (screen coordinates), outline included.
+func caption_rect() -> Rect2:
+	var font := ThemeDB.fallback_font
+	var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, CAPTION_SIZE).x
+	var pad := CAPTION_OUTLINE * 0.5
+	return Rect2(576.0 - width * 0.5 - pad, CAPTION_BASELINE - font.get_ascent(CAPTION_SIZE) - pad,
+		width + pad * 2.0, font.get_height(CAPTION_SIZE) + pad * 2.0)
 
 
 ## A zig-zag from the top notch of the heart to its tip.

@@ -1,15 +1,20 @@
 class_name MouseCue
 extends Node2D
 ## Level 1 hint: "MOVE YOUR MOUSE". A child of the lighthouse, drawn with native canvas calls only
-## (no emoji, no font symbols), never takes input, and fades out by itself.
+## (no emoji, no font symbols), never takes input, and fades out by itself. It stays at least
+## min_visible_seconds after it first appears, however soon the player moves the mouse. As a child
+## of the lighthouse it stops with the game when paused, and so does that minimum.
 
 @export var visible_seconds: float = 3.0
+## The fade-out never starts earlier than this after the cue first appears.
+@export var min_visible_seconds: float = 5.0
 ## Pause between activation and the first fade-in, so the cue never competes with the GO! flash.
 @export var start_delay: float = 0.0
 @export var fade_in_seconds: float = 0.35
 @export var fade_out_seconds: float = 0.7
-## Where the cue sits relative to the lighthouse: above the island, clear of the harbor and the HUD.
-@export var anchor_offset: Vector2 = Vector2(-40, -118)
+## Where the cue sits relative to the lighthouse: above the island, clear of the harbor and the HUD,
+## and just under Level 1's progress callout, which can be up at the same time.
+@export var anchor_offset: Vector2 = Vector2(-40, -110)
 
 const TEXT_COLOR := Color("ffda92")
 const MUTED_COLOR := Color("b8cdd2")
@@ -20,7 +25,8 @@ const SUBTITLE := "Aim the lighthouse beam to find the survivor."
 
 var elapsed: float = 0.0
 var playing: bool = false
-## While true, the cue holds at full opacity instead of fading out after visible_seconds.
+## While true, the cue holds at full opacity until dismissed. dismiss() ends the hold, and the
+## cue then fades once it has been up min_visible_seconds (at once if it already has).
 var hold: bool = false
 ## Drives the mouse pictogram's sway, which keeps moving while the cue is held.
 var anim_time: float = 0.0
@@ -33,7 +39,8 @@ func _ready() -> void:
 	set_process(false)
 
 
-## Starts (or restarts) the three seconds. Called once per level start, after gameplay activates.
+## Starts (or restarts) the cue and its minimum time. Called once per level start, after gameplay
+## activates, so a retry starts it afresh.
 func play(hold_until_dismissed: bool = false) -> void:
 	elapsed = -start_delay
 	anim_time = 0.0
@@ -45,12 +52,12 @@ func play(hold_until_dismissed: bool = false) -> void:
 	queue_redraw()
 
 
-## Lets a held cue fade out now (or as soon as it has faded in).
+## The player has moved the mouse: the held cue may go. It is remembered, not acted on at once:
+## the cue fades out when it has been up min_visible_seconds, or now if it already has.
 func dismiss() -> void:
 	if not playing or not hold:
 		return
 	hold = false
-	elapsed = maxf(elapsed, visible_seconds - fade_out_seconds)
 
 
 func stop() -> void:
@@ -67,8 +74,8 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	anim_time += delta
 	if hold:
-		elapsed = minf(elapsed, visible_seconds - fade_out_seconds)
-	if elapsed >= visible_seconds:
+		elapsed = minf(elapsed, fade_start())
+	if elapsed >= fade_start() + fade_out_seconds:
 		stop()
 		return
 	modulate.a = alpha()
@@ -84,10 +91,15 @@ func is_playing() -> bool:
 	return playing
 
 
+## Seconds after the cue first appears when its fade-out may begin (elapsed counts from there).
+func fade_start() -> float:
+	return maxf(visible_seconds - fade_out_seconds, min_visible_seconds)
+
+
 ## 0 → 1 over the fade-in, 1 while shown, then 1 → 0 so the last moments are a smooth fade.
 func alpha() -> float:
 	var rise := smoothstep(0.0, fade_in_seconds, maxf(elapsed, 0.0))
-	var fall := 1.0 - smoothstep(visible_seconds - fade_out_seconds, visible_seconds, elapsed)
+	var fall := 1.0 - smoothstep(fade_start(), fade_start() + fade_out_seconds, elapsed)
 	return clampf(rise * fall, 0.0, 1.0)
 
 

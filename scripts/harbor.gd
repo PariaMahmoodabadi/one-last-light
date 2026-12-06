@@ -37,6 +37,17 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## The HARBOR sign over the ring, with BRING THEM HERE above it while calling, in global coordinates,
+## so speech bubbles can keep clear of it.
+func sign_rect() -> Rect2:
+	var font := ThemeDB.fallback_font
+	var top := -79.0 - font.get_ascent(17)
+	if calling:
+		top = -100.0 - font.get_ascent(11)
+	var bottom := -79.0 + 1.0 # Capitals only: nothing hangs below the baseline.
+	return get_global_transform() * Rect2(Vector2(-60, top), Vector2(120, bottom - top))
+
+
 ## 0..1, about two blinks a second while calling.
 func blink() -> float:
 	return 0.5 + 0.5 * sin(_time * TAU * 2.0) if calling else 0.0

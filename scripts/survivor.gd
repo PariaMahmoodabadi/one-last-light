@@ -1,6 +1,7 @@
 class_name Survivor
 extends Node2D
 ## Oxygen runs only in ACTIVE. Aboard passengers are safe, but are not delivered yet.
+## DORMANT: a last-signal survivor who is not in the water yet (no oxygen use, cannot be picked up).
 
 signal discovered_now(survivor: Survivor)
 signal picked_up(survivor: Survivor)
@@ -9,7 +10,7 @@ signal lost(survivor: Survivor)
 ## Oxygen dropped to the critical level (the red heart) while still in the water.
 signal turned_critical(survivor: Survivor)
 
-enum State { ACTIVE, ON_BOAT, DELIVERED, LOST }
+enum State { ACTIVE, ON_BOAT, DELIVERED, LOST, DORMANT }
 
 @export var oxygen_duration: float = 120.0
 ## The authored budget; oxygen_duration can grow during a level through the Oxygen Boost.
@@ -110,10 +111,33 @@ func is_critical() -> bool:
 	return oxygen_remaining <= critical_seconds()
 
 
+## The marker, the air bar and the "AIR m:ss" readout under it, in global coordinates: the area a
+## tutorial panel must leave clear so the air left stays readable.
+func readout_rect() -> Rect2:
+	return Rect2(global_position + Vector2(-32, -16), Vector2(64, 58))
+
+
 ## Remaining air as the player reads it: "1:52", "0:07".
 func air_text() -> String:
 	var seconds := ceili(oxygen_remaining)
 	return "%d:%02d" % [floori(seconds / 60.0), seconds % 60]
+
+
+## Last signal: out of the water until awaken() is called.
+func set_dormant() -> void:
+	state = State.DORMANT
+	_hide_contact()
+
+
+## The last signal goes up: in the water now, with `budget` seconds of air from this moment.
+func awaken(budget: float) -> void:
+	if state != State.DORMANT:
+		return
+	oxygen_duration = budget
+	base_oxygen = budget
+	oxygen_remaining = maxf(budget, 0.01)
+	state = State.ACTIVE
+	_pulse_time = 1.0
 
 
 ## Oxygen Boost: extra seconds for someone still in the water.

@@ -48,7 +48,15 @@ func leg(a: Vector2, b: Vector2, a_is_survivor: bool, b_is_survivor: bool) -> fl
 ## {trips: Array[Array[int]], pickup_times: {id: seconds}, reserves: {id: seconds}, min_reserve, total_time}.
 ## by_ratio: maximise the smallest share of air left at pickup (the three-star rule: nobody picked
 ## up after their air turned red at 25%) instead of the smallest number of seconds left.
+## Up to EXHAUSTIVE_LIMIT survivors every ordering and every cut is tried (Levels 1-5). Beyond that
+## (Levels 6-10, 7-8 survivors) the planner starts from "least air first" and "nearest first" and
+## improves the order by swaps and moves until nothing helps (a local search: good, not proven best).
+const EXHAUSTIVE_LIMIT := 6
+
+
 func best_plan(people: Array, capacity: int, speed: float, search_delay: float = 0.0, by_ratio: bool = false) -> Dictionary:
+	if people.size() > EXHAUSTIVE_LIMIT:
+		return _search_plan(people, capacity, speed, search_delay, by_ratio)
 	var best: Dictionary = {}
 	var key := "min_ratio" if by_ratio else "min_reserve"
 	for order in _permutations(people.size()):
@@ -59,6 +67,78 @@ func best_plan(people: Array, capacity: int, speed: float, search_delay: float =
 			if best.is_empty() or plan[key] > best[key]:
 				best = plan
 	return best
+
+
+func _search_plan(people: Array, capacity: int, speed: float, search_delay: float, by_ratio: bool) -> Dictionary:
+	var key := "min_ratio" if by_ratio else "min_reserve"
+	var masks := _cut_masks(people.size(), capacity)
+	var starts: Array = []
+	var by_air: Array = range(people.size())
+	by_air.sort_custom(func(a: int, b: int) -> bool: return people[a]["oxygen"] < people[b]["oxygen"])
+	starts.append(by_air)
+	var by_distance: Array = range(people.size())
+	by_distance.sort_custom(func(a: int, b: int) -> bool: return distance(harbor_gate, people[a]["position"]) < distance(harbor_gate, people[b]["position"]))
+	starts.append(by_distance)
+	var best: Dictionary = {}
+	for start in starts:
+		var order: Array = start.duplicate()
+		var current := _best_cut(people, order, masks, capacity, speed, search_delay, key)
+		var improved := true
+		var sweeps := 0
+		while improved and sweeps < 12:
+			improved = false
+			sweeps += 1
+			for i in range(order.size()):
+				for j in range(order.size()):
+					if i == j:
+						continue
+					for move in [0, 1]: # 0: swap i and j, 1: move i to position j
+						if move == 0 and j < i:
+							continue
+						var candidate: Array = order.duplicate()
+						if move == 0:
+							var held = candidate[i]
+							candidate[i] = candidate[j]
+							candidate[j] = held
+						else:
+							var item = candidate.pop_at(i)
+							candidate.insert(j, item)
+						var plan := _best_cut(people, candidate, masks, capacity, speed, search_delay, key)
+						if not plan.is_empty() and (current.is_empty() or plan[key] > current[key] + 0.0001):
+							current = plan
+							order = candidate
+							improved = true
+		if not current.is_empty() and (best.is_empty() or current[key] > best[key]):
+			best = current
+	return best
+
+
+func _best_cut(people: Array, order: Array, masks: Array, capacity: int, speed: float, search_delay: float, key: String) -> Dictionary:
+	var best: Dictionary = {}
+	for mask in masks:
+		var plan := _replay(people, order, mask, capacity, speed, search_delay)
+		if not plan.is_empty() and (best.is_empty() or plan[key] > best[key]):
+			best = plan
+	return best
+
+
+## Every way to cut `count` survivors in a row into trips of at most `capacity`, as cut masks
+## (bit k set: a new trip starts at survivor k + 1).
+func _cut_masks(count: int, capacity: int) -> Array:
+	var masks: Array = []
+	_compose(count, capacity, 0, 0, masks)
+	return masks
+
+
+func _compose(remaining: int, capacity: int, used: int, mask: int, masks: Array) -> void:
+	if remaining == 0:
+		masks.append(mask)
+		return
+	for part in range(1, mini(capacity, remaining) + 1):
+		var next_mask := mask
+		if part < remaining:
+			next_mask |= 1 << (used + part - 1)
+		_compose(remaining - part, capacity, used + part, next_mask, masks)
 
 
 func _replay(people: Array, order: Array, cut_mask: int, capacity: int, speed: float, search_delay: float) -> Dictionary:

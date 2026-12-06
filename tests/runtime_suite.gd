@@ -90,7 +90,7 @@ func _check_level() -> void:
 	_expect(no_clock, "No level has a time limit: oxygen is the only pressure")
 	_expect(main.find_child("EmergencyBoat", true, false) == null, "There is no emergency boat in the scene")
 	manager.economy.points = 1000
-	_expect(not manager.buy("capacity_1") and not manager.economy.owned.has("capacity_1"), "Nothing can be bought during a round")
+	_expect(not manager.buy("capacity") and not manager.economy.owns("capacity"), "Nothing can be bought during a round")
 	manager.economy.points = 0
 
 

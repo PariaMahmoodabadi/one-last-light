@@ -70,8 +70,8 @@ func _check_tutorial_matches_game_rules() -> void:
 	var durations_ok := true
 	for person in people:
 		durations_ok = durations_ok and is_equal_approx(person.visibility_memory_duration, 3.0)
-	_expect(manager.levels.size() == 5 and is_equal_approx(manager.level.time_limit, 240.0),
-		"Tutorial numbers match the rules: 5 levels and a 4-minute timer")
+	_expect(manager.levels.size() == 10 and is_equal_approx(manager.level.time_limit, 240.0),
+		"Tutorial numbers match the rules: 10 levels and a 4-minute timer")
 	_expect(boat.capacity == 1 and durations_ok,
 		"Tutorial numbers match the rules: 1 starting seat, 3 seconds of visibility memory")
 	var all_text := ""
@@ -177,11 +177,9 @@ func _check_pause_results_upgrade_and_replay() -> void:
 		"Delivering both Level 1 survivors quickly wins the level with 3 stars and 200 Light Points")
 	_expect(_menu_contains("LEVEL 1 COMPLETE") and _menu_contains("+200 Light Points"), "The results screen shows LEVEL 1 COMPLETE with the points earned")
 	var shop := _node("ShopButton") as Button
-	_expect(shop != null and not shop.disabled, "The results screen offers the SHOP")
+	_expect(shop != null and shop.disabled and shop.text.contains("OPENS AFTER LEVEL 2"), "After Level 1 the SHOP is shown but stays closed until Level 2 is won")
 	shop.pressed.emit()
-	var seat := _node("BuyButton_capacity_1") as Button
-	_expect(seat != null and seat.disabled and seat.text == "LOCKED", "After Level 1 the Extra Seat is still locked (it unlocks at Level 4)")
-	(_node("ShopBack") as Button).pressed.emit()
+	_expect(_node("ShopGrid") == null and _node("BuyButton_capacity") == null and not manager.can_shop(), "Pressing the closed SHOP opens nothing")
 	_expect(manager.economy.capacity == 1 and manager.points == 200, "Nothing was bought; the points are kept")
 
 	var next: Button = _node("ContinueButton") as Button

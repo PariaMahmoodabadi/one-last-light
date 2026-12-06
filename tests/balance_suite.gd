@@ -1,21 +1,36 @@
 extends SceneTree
 ## godot --headless --path . --fixed-fps 60 --script res://tests/balance_suite.gd
-## Balance proof for the five levels. A bot steers the real boat with the movement actions along
+## Balance proof for the ten levels. A bot steers the real boat with the movement actions along
 ## collision-free routes, aims the beam, presses E and unloads, exactly like a player. The route is
 ## the best plan from LevelPlanner for the level's real oxygen budgets. Every upgrade state a
 ## player can actually reach is played, including the ones that skip every purchase.
 
 const KEYS := ["move_left", "move_right", "move_up", "move_down"]
 const LAYOUT_SEEDS := [11, 22, 33, 44, 55]
-## Upgrade states reachable through the campaign's shop: [capacity, speed level, how the player got there].
-## Nothing can be bought before Level 4 (Extra Seat), and Faster Engine unlocks for Level 5.
+## Upgrade states reachable through the campaign's shop: [capacity, speed level, how the player got
+## there, dinghy owned]. Boat Capacity opens for Level 3, Boat Engine for 4, the Oxygen Boost for 5,
+## Lighthouse Power for 6 and the Rescue Dinghy for 7; after that a tier needs only the one before it
+## and the points. With a perfect campaign (400 points before Level 3, 600 before 4, 800 before 5,
+## 1000 before 6, 1300 before 7, 1600 before 8) that means: capacity 3 (750) and engine level 2
+## (700) from Level 5, both engine tiers with the first seat (1000) from 6, capacity 3 with engine 1
+## (1050) from 7, everything for the boat (1450) from 8. Light upgrades and the boost do not change the
+## bot's route, so they are not separate runs.
 const CONFIGS := {
-	1: [[1, 0, "no upgrades"]],
-	2: [[1, 0, "no upgrades"]],
-	3: [[1, 0, "no upgrades"]],
-	4: [[1, 0, "no upgrades"], [2, 0, "bought Extra Seat"]],
-	5: [[1, 0, "no upgrades"], [1, 1, "Faster Engine only"], [2, 0, "Extra Seat only"], [2, 1, "Extra Seat and Faster Engine"]],
+	1: [],
+	2: [],
+	3: [[2, 0, "Boat Capacity 1/2", false]],
+	4: [[2, 0, "Boat Capacity 1/2", false], [1, 1, "Boat Engine 1/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
+	5: [[1, 1, "Boat Engine 1/2 only", false], [2, 0, "Boat Capacity 1/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false],
+		[3, 0, "Boat Capacity 2/2 only", false], [1, 2, "Boat Engine 2/2 only", false]],
+	6: [[2, 0, "Boat Capacity 1/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false], [3, 0, "Boat Capacity 2/2 only", false],
+		[2, 2, "Capacity 1/2 and Engine 2/2", false]],
+	7: [[1, 0, "Rescue Dinghy only", true], [2, 1, "Capacity 1/2, Engine 1/2 and Dinghy", true], [3, 1, "Capacity 2/2 and Engine 1/2", false]],
+	8: [[1, 2, "Boat Engine 2/2 only", false], [2, 2, "Capacity 1/2 and Engine 2/2", false], [3, 2, "Capacity 2/2 and Engine 2/2", false]],
+	9: [[3, 0, "Boat Capacity 2/2 only", false], [3, 2, "Capacity 2/2 and Engine 2/2", false], [2, 1, "Capacity 1/2 and Engine 1/2", true]],
+	10: [[3, 2, "every boat upgrade", true], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
 }
+## Survivors per level, last signal included.
+const EXPECTED_COUNTS := [2, 3, 4, 5, 6, 6, 7, 7, 8, 8]
 ## Planner assumptions that a person cannot beat: a pause to read the timers before every trip.
 const DECISION_SECONDS := 3.0
 const HARBOR_GATE_OFFSET := Vector2(-38, 0)
@@ -41,6 +56,12 @@ var people: Dictionary = {}
 var tightest_reserve: float
 var bot_failed := false
 var steer_phase := 0.0
+var dinghy_on := false
+var only_level := 0
+var dinghy_rescues := 0
+var plan_order: Array = []
+## Level number -> seeded no-upgrade layouts in which "nearest first" would cost a star.
+var priority_decisions: Dictionary = {}
 var hold_frames_left := 0
 var held_angle := 0.0
 
@@ -66,6 +87,7 @@ func _run() -> void:
 	var only := 0 # Optional argument after "--" limits the bot runs to one level while debugging.
 	for argument in OS.get_cmdline_user_args():
 		only = int(argument)
+	only_level = only
 	for level_index in range(manager.levels.size()):
 		if only != 0 and level_index + 1 != only:
 			continue
@@ -74,15 +96,14 @@ func _run() -> void:
 		for layout_seed in LAYOUT_SEEDS:
 			await _play(level_index, 1, 0, "no upgrades", layout_seed)
 		for config in CONFIGS[level_index + 1]:
-			if config[0] != 1 or config[1] != 0:
-				await _play(level_index, config[0], config[1], config[2], LAYOUT_SEEDS[0])
+			await _play(level_index, config[0], config[1], config[2], LAYOUT_SEEDS[0], config[3])
 	_finish()
 
 
 ## Geometry and rules every level must satisfy before any bot plays it.
 func _check_level_data() -> void:
-	_expect(manager.levels.size() == 5, "The campaign has exactly five levels")
-	var expected_counts := [2, 3, 4, 5, 6]
+	_expect(manager.levels.size() == 10, "The campaign has exactly ten levels")
+	var expected_counts := EXPECTED_COUNTS
 	for index in range(manager.levels.size()):
 		var level := manager.levels[index]
 		var label := "Level %d" % level.level_number
@@ -97,7 +118,9 @@ func _check_level_data() -> void:
 			oxygen[spec.oxygen_seconds] = true
 		_expect(ids.size() == level.survivors.size() and spots.size() == level.survivors.size(), "%s: unique ids and positions" % label)
 		_expect(oxygen.size() == level.survivors.size() or level.survivors.size() == 1, "%s: every survivor has an individual oxygen budget" % label)
-		_expect(is_equal_approx(level.time_limit, 240.0), "%s keeps the four-minute clock" % label)
+		if index < 5:
+			_expect(is_equal_approx(level.time_limit, 240.0), "%s keeps the four-minute clock" % label)
+		_expect(not level.time_limit_enabled, "%s has no time limit: oxygen is the only pressure" % label)
 		var apart := true
 		for a in level.survivors:
 			for b in level.survivors:
@@ -114,18 +137,22 @@ func _check_level_data() -> void:
 	var level_one := manager.levels[0].survivors[0]
 	_expect(planner.distance(planner.harbor_gate, level_one.position) >= 600.0, "Level 1's survivor is far from the harbor")
 	_expect(level_one.oxygen_seconds >= MIN_FIRST_LEVEL_OXYGEN, "Level 1 gives a new player at least %d seconds of oxygen" % MIN_FIRST_LEVEL_OXYGEN)
-	_expect(manager.levels[0].show_mouse_cue and not manager.levels[1].show_mouse_cue and not manager.levels[4].show_mouse_cue, "Only Level 1 carries the mouse cue")
+	var cue_only_first := manager.levels[0].show_mouse_cue
+	for index in range(1, manager.levels.size()):
+		cue_only_first = cue_only_first and not manager.levels[index].show_mouse_cue
+	_expect(cue_only_first, "Only Level 1 carries the mouse cue")
 	_expect(manager.economy.starting_capacity == 1 and boat.initial_capacity == 1, "The boat and the economy both start with capacity 1")
 
 
-func _play(level_index: int, capacity: int, speed_level: int, label: String, layout_seed: int) -> void:
+func _play(level_index: int, capacity: int, speed_level: int, label: String, layout_seed: int, use_dinghy: bool = false) -> void:
 	var level := manager.levels[level_index]
 	manager.economy.reset_campaign()
 	# Test fixture: the upgrade state the player reached, granted without spending points.
-	if capacity >= 2:
-		manager.economy.owned["capacity_1"] = true
-	if speed_level >= 1:
-		manager.economy.owned["speed_1"] = true
+	manager.economy.levels["capacity"] = capacity - manager.economy.starting_capacity
+	manager.economy.levels["engine"] = speed_level
+	if use_dinghy and level.level_number == 7: # elsewhere the bot may find nobody in reach
+		manager.economy.levels["dinghy"] = 1
+	dinghy_on = use_dinghy
 	manager.load_level(level_index)
 	manager.layout.rng.seed = layout_seed
 	people.clear()
@@ -134,6 +161,9 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 		person.picked_up.connect(_record_pickup)
 	tightest_reserve = INF
 	bot_failed = false
+	dinghy_rescues = 0
+	if not manager.dinghy_delivered.is_connected(_count_dinghy):
+		manager.dinghy_delivered.connect(_count_dinghy)
 	for person in manager.survivors:
 		person.turned_critical.connect(func(p: Survivor) -> void: print("  RED ZONE: survivor %d at %.1fs elapsed (picked up later)" % [p.survivor_id, manager.elapsed_time]))
 	manager.start_round()
@@ -142,14 +172,25 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 	manager.lighthouse.set_process(false)
 	var speed := boat.base_speed * boat.speed_multiplier
 	var list: Array = []
-	for spec in level.survivors:
-		pass
-	for person in manager.survivors: # This attempt's random layout.
-		list.append({"id": person.survivor_id, "position": person.position, "oxygen": person.oxygen_duration})
+	for person in manager.survivors: # This attempt's random layout (a last signal is not out yet).
+		if person.state == Survivor.State.ACTIVE:
+			list.append({"id": person.survivor_id, "position": person.position, "oxygen": person.oxygen_duration})
 	var wait := MOUSE_SECONDS + level.boat_delay_after_mouse + SAIL_IN_SECONDS if level.boat_waits_for_mouse else 0.0
 	# The bot plays for three stars: the order that keeps everyone furthest from the red zone.
 	var plan := planner.best_plan(list, capacity, speed, wait, true)
 	var description := "Level %d, capacity %d, speed %+d%% (%s), layout %d" % [level.level_number, capacity, roundi(speed_level * boat.speed_bonus_per_level * 100), label, layout_seed]
+	plan_order = []
+	for trip in plan.get("trips", []):
+		plan_order.append_array(trip)
+	if capacity == 1 and speed_level == 0 and not use_dinghy and level.air_order == LevelDefinition.AirOrder.MOST_URGENT_FIRST:
+		# Would the habit from Levels 1-5, "nearest first", still keep everyone out of the red here?
+		var nearest: Array = range(list.size())
+		nearest.sort_custom(func(a: int, b: int) -> bool: return planner.distance(planner.harbor_gate, list[a]["position"]) < planner.distance(planner.harbor_gate, list[b]["position"]))
+		var naive := planner._replay(list, nearest, (1 << maxi(list.size() - 1, 0)) - 1, 1, speed, wait)
+		var decision: bool = naive["min_ratio"] < 0.25
+		if decision:
+			priority_decisions[level.level_number] = int(priority_decisions.get(level.level_number, 0)) + 1
+		print("PRIORITY %s: nearest-first leaves %.0f%% air at the worst pickup (%s); the best order leaves %.0f%%" % [description, naive["min_ratio"] * 100.0, "costs a star: a real decision" if decision else "still safe", plan["min_ratio"] * 100.0])
 	_expect(boat.capacity == capacity, "%s: the boat starts the level with the carried-over capacity" % description)
 	_expect(not plan.is_empty() and plan["min_reserve"] > 0.0, "%s: the planner finds a rescue order that beats every oxygen budget" % description)
 	if plan.is_empty():
@@ -160,6 +201,20 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 		if not manager.round_active or bot_failed:
 			break
 		await _trip(trip)
+	# The finale's last signal goes up once the sea is otherwise clear: plan one more trip for it.
+	if level.last_signal_count() > 0 and manager.round_active and not bot_failed:
+		await _wait_seconds(0.2)
+		var late: Array = []
+		for person in manager.survivors:
+			if person.state == Survivor.State.ACTIVE:
+				late.append({"id": person.survivor_id, "position": person.position, "oxygen": person.oxygen_remaining})
+		_expect(late.size() == level.last_signal_count(), "%s: the last signal goes up once everyone else is out of the water" % description)
+		var final_plan := planner.best_plan(late, capacity, speed, 0.0, true)
+		for trip in final_plan.get("trips", []):
+			if manager.round_active and not bot_failed:
+				await _trip(trip)
+	while manager.round_active and not bot_failed and manager.dinghy.carrying() + (0 if manager.dinghy.is_docked() else 1) > 0 and manager.elapsed_time < level.time_limit:
+		await physics_frame # The dinghy is still bringing someone home.
 	_release_keys()
 	var delivered := manager.delivered_count
 	print("BALANCE %s: delivered %d/%d, lost %d, elapsed %.1fs of %.0fs, tightest oxygen reserve at pickup %.1fs, plan %s" % [
@@ -167,6 +222,8 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 	_expect(manager.result == RescueGameManager.Result.VICTORY and delivered == level.survivors.size() and manager.lost_count == 0,
 		"%s: the bot delivers every survivor" % description)
 	_expect(manager.elapsed_time < level.time_limit * 0.6, "%s: and finishes with at least 40%% of the clock to spare (%.0f s used)" % [description, manager.elapsed_time])
+	if use_dinghy and level.level_number == 7: # elsewhere the bot may find nobody in reach
+		_expect(dinghy_rescues > 0, "%s: the Rescue Dinghy brought at least one survivor home (%d)" % [description, dinghy_rescues])
 	_expect(tightest_reserve >= 8.0, "%s: no survivor is picked up with under 8 s of oxygen left (tightest %.1f s)" % [description, tightest_reserve])
 	_expect(manager.level_stars >= 2, "%s: nobody drowned, so the rating is at least two stars (%d)" % [description, manager.level_stars])
 	_expect(manager.level_stars == 3, "%s: careful play earns all three stars (nobody reached the red zone)" % description)
@@ -176,20 +233,43 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 func _trip(ids: Array) -> void:
 	_release_keys()
 	await _wait_seconds(DECISION_SECONDS)
+	if dinghy_on:
+		_send_dinghy(ids)
+	var picked := 0
 	for id in ids:
 		if not manager.round_active or bot_failed:
 			return
 		var person: Survivor = people[id]
+		if person.state != Survivor.State.ACTIVE:
+			continue # The dinghy took them.
+		picked += 1
 		await _survey(person, 0.8)
 		await _go(person.global_position, boat.pickup_radius * 0.7)
 		if manager.round_active and person.state == Survivor.State.ACTIVE:
 			manager.try_interact()
 			if person.state != Survivor.State.ON_BOAT:
 				_fail("Expected pickup of %02d at %s." % [id, boat.global_position])
-	if manager.round_active and not bot_failed:
+	if manager.round_active and not bot_failed and picked > 0:
 		await _go(planner.harbor_gate, 8.0)
 		_release_keys()
 		manager.try_interact()
+
+
+## A player with the dinghy sends it to the survivor in its reach whom the plan reaches last, while
+## the boat makes its own trip. The beam is assumed to have lit them (it must, for a click to work).
+func _send_dinghy(current_trip: Array) -> void:
+	if not manager.dinghy.is_docked():
+		return
+	for index in range(plan_order.size() - 1, -1, -1):
+		var id: int = plan_order[index]
+		if id in current_trip:
+			break
+		var person: Survivor = people[id]
+		if person.state != Survivor.State.ACTIVE or person.global_position.distance_to(manager.harbor.global_position) > RescueDinghy.RANGE:
+			continue
+		person.discover()
+		if manager.dispatch_dinghy(person):
+			return
 
 
 ## Follows the collision-free route waypoint by waypoint with 8-way keyboard steering.
@@ -249,6 +329,10 @@ func _release_keys() -> void:
 		Input.action_release(action)
 
 
+func _count_dinghy(_person: Survivor) -> void:
+	dinghy_rescues += 1
+
+
 func _record_pickup(person: Survivor) -> void:
 	tightest_reserve = minf(tightest_reserve, person.oxygen_remaining)
 
@@ -284,6 +368,10 @@ func _expect(condition: bool, description: String) -> void:
 
 func _finish() -> void:
 	_release_keys()
+	for level in manager.levels:
+		if level.air_order == LevelDefinition.AirOrder.MOST_URGENT_FIRST and (only_level == 0 or only_level == level.level_number):
+			var count: int = priority_decisions.get(level.level_number, 0)
+			_expect(count >= 2, "Level %d: in %d of %d seeded layouts nearest-first would let someone reach the red zone, so the rescue order is a real decision" % [level.level_number, count, LAYOUT_SEEDS.size()])
 	print("BALANCE SUITE: %d/%d checks passed" % [checks - failures.size(), checks])
 	if is_instance_valid(main):
 		main.queue_free()

@@ -1,0 +1,58 @@
+[gd_resource type="Resource" script_class="LevelDefinition" load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/level_definition.gd" id="1_level"]
+[ext_resource type="Script" path="res://scripts/survivor_spec.gd" id="2_spec"]
+
+[sub_resource type="Resource" id="Resource_s1"]
+script = ExtResource("2_spec")
+survivor_id = 1
+position = Vector2(150, 200)
+oxygen_seconds = 35
+
+[sub_resource type="Resource" id="Resource_s2"]
+script = ExtResource("2_spec")
+survivor_id = 2
+position = Vector2(330, 470)
+oxygen_seconds = 50
+
+[sub_resource type="Resource" id="Resource_s3"]
+script = ExtResource("2_spec")
+survivor_id = 3
+position = Vector2(520, 220)
+oxygen_seconds = 65
+
+[sub_resource type="Resource" id="Resource_s4"]
+script = ExtResource("2_spec")
+survivor_id = 4
+position = Vector2(700, 520)
+oxygen_seconds = 85
+
+[sub_resource type="Resource" id="Resource_s5"]
+script = ExtResource("2_spec")
+survivor_id = 5
+position = Vector2(110, 380)
+oxygen_seconds = 110
+
+[sub_resource type="Resource" id="Resource_s6"]
+script = ExtResource("2_spec")
+survivor_id = 6
+position = Vector2(860, 180)
+oxygen_seconds = 140
+
+[resource]
+script = ExtResource("1_level")
+level_number = 6
+title = "The Darkening Sea"
+survivors = Array[ExtResource("2_spec")]([SubResource("Resource_s1"), SubResource("Resource_s2"), SubResource("Resource_s3"), SubResource("Resource_s4"), SubResource("Resource_s5"), SubResource("Resource_s6")])
+time_limit = 300
+allowed_losses = 2
+show_mouse_cue = false
+intro_text = "Night is falling. Past the end of your beam, only a flare shows where someone is."
+teaser = "Night is falling over the sea. Your beam will not reach as far."
+darkness = 0.6
+flare_interval = 10.0
+flare_beyond_beam_only = true
+min_spacing = 170.0
+search_seconds = 3.0
+air_order = 1
+reward_scale = 1.5

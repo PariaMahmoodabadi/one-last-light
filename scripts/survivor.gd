@@ -27,6 +27,10 @@ var oxygen_remaining: float = 120.0
 var discovered: bool = false
 var state: State = State.ACTIVE
 var _pulse_time: float = 0.0
+## Seconds left of the Oxygen Boost's tank pulse (add_oxygen): the Phase 1 oxygen tank art pops up
+## over the swimmer, so the player sees exactly who got the air.
+var boost_flash: float = 0.0
+const BOOST_FLASH_SECONDS := 1.8
 var _memory_remaining: float = 0.0
 
 
@@ -38,6 +42,7 @@ func _process(delta: float) -> void:
 	if state != State.ACTIVE:
 		return
 	_pulse_time = maxf(_pulse_time - delta, 0.0)
+	boost_flash = maxf(boost_flash - delta, 0.0)
 	var was_critical := is_critical()
 	oxygen_remaining = maxf(oxygen_remaining - delta, 0.0)
 	if not was_critical and is_critical() and oxygen_remaining > 0.0:
@@ -117,6 +122,13 @@ func readout_rect() -> Rect2:
 	return Rect2(global_position + Vector2(-32, -16), Vector2(64, 58))
 
 
+## Everything a survivor can ever paint, in global coordinates: the ripples, the red-zone ring, the
+## oxygen pulse (up to 40 px out, the Oxygen Boost's ring), the swimmer, the AIR bar and the
+## "AIR m:ss" text with its outline. Nothing may cover this while they are in the water.
+func painted_rect() -> Rect2:
+	return Rect2(global_position + Vector2(-41, -41), Vector2(82, 86))
+
+
 ## Remaining air as the player reads it: "1:52", "0:07".
 func air_text() -> String:
 	var seconds := ceili(oxygen_remaining)
@@ -147,6 +159,7 @@ func add_oxygen(seconds: float) -> void:
 	oxygen_remaining += seconds
 	oxygen_duration = maxf(oxygen_duration, oxygen_remaining)
 	_pulse_time = 1.0
+	boost_flash = BOOST_FLASH_SECONDS
 	queue_redraw()
 
 
@@ -158,6 +171,7 @@ func reset_survivor() -> void:
 	oxygen_remaining = maxf(oxygen_duration, 0.01)
 	_hide_contact()
 	_pulse_time = 0.0
+	boost_flash = 0.0
 
 
 func _hide_contact() -> void:
@@ -167,24 +181,35 @@ func _hide_contact() -> void:
 
 
 func _draw() -> void:
-	var indicator_color := Color("87dfa3")
+	var indicator_color := GameArt.LIGHT
 	var critical := is_critical()
 	if critical:
 		indicator_color = Color("fa877a")
 	elif oxygen_remaining <= warning_seconds():
 		indicator_color = Color("ffdc70")
+	var time := Time.get_ticks_msec() * 0.001
+	# Rings spread on the water around the swimmer.
+	var ripple := fposmod(time * 0.6 + survivor_id * 0.37, 1.0)
+	draw_arc(Vector2.ZERO, 12.0 + ripple * 12.0, 0.0, TAU, 32, Color(1, 1, 1, 0.22 * (1.0 - ripple)), 1.0, true)
 	if _pulse_time > 0.0:
 		draw_arc(Vector2.ZERO, 12.0 + (1.0 - _pulse_time) * 28.0, 0.0, TAU, 36, Color(indicator_color, _pulse_time * 0.7), 1.5, true)
 	if critical:
 		# Red zone: a pulsing red ring, so "this one first!" is obvious on the map.
 		var beat := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)
 		draw_arc(Vector2.ZERO, 15.0 + 3.0 * beat, 0.0, TAU, 32, Color(indicator_color, 0.5 + 0.4 * beat), 2.5, true)
-	draw_circle(Vector2.ZERO, 11.0, Color(0.03, 0.10, 0.16, 0.8))
-	draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 24, Color("e5ae67"), 3.0, true)
-	draw_line(Vector2(-5, 0), Vector2(5, 0), Color("f5e6c9"), 2.0, true)
-	draw_circle(Vector2(0, -2), 3.0, Color("f5e6c9"))
-	# Air left: a bar and the time as minutes:seconds, both counting down in real seconds.
-	draw_rect(Rect2(-26, 16, 52, 6), Color("253d4a"))
+	# Drowning-Person.png, bobbing gently.
+	var bob := sin(time * 2.4 + survivor_id) * 1.2
+	GameArt.draw_centered(self, GameArt.SURVIVOR, Vector2(0, bob), 22.0)
+	if boost_flash > 0.0:
+		# The boost reached this survivor: the oxygen tank pops up above them, beats twice and fades
+		# (inside painted_rect: it never reaches past the pulse ring).
+		var age := 1.0 - boost_flash / BOOST_FLASH_SECONDS
+		var beat := 1.0 + 0.18 * absf(sin(age * TAU * 2.0))
+		var alpha := clampf(boost_flash / 0.5, 0.0, 1.0)
+		GameArt.draw_centered(self, GameArt.OXYGEN_TANK, Vector2(0, -26.0 - 3.0 * age), 16.0 * beat, Color(1, 1, 1, alpha))
+	# Air left: the AIR bar art filling with the air that is left, and the time as minutes:seconds,
+	# both counting down in real seconds.
 	var oxygen_ratio := clampf(oxygen_remaining / maxf(oxygen_duration, 0.01), 0.0, 1.0)
-	draw_rect(Rect2(-26, 16, 52 * oxygen_ratio, 6), indicator_color)
-	draw_string(ThemeDB.fallback_font, Vector2(-30, 38), "AIR " + air_text(), HORIZONTAL_ALIGNMENT_CENTER, 60, 13, indicator_color)
+	GameArt.draw_bar(self, GameArt.AIR_BAR, GameArt.AIR_BAR_INNER, Rect2(-23, 16, 46, 8), oxygen_ratio, indicator_color, Color(0.02, 0.06, 0.1, 0.6))
+	draw_string_outline(ThemeDB.fallback_font, Vector2(-30, 38), "AIR " + air_text(), HORIZONTAL_ALIGNMENT_CENTER, 60, 12, 3, Color(0.02, 0.06, 0.1, 0.7))
+	draw_string(ThemeDB.fallback_font, Vector2(-30, 38), "AIR " + air_text(), HORIZONTAL_ALIGNMENT_CENTER, 60, 12, indicator_color)

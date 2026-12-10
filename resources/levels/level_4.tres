@@ -41,3 +41,6 @@ survivors = Array[ExtResource("2_spec")]([SubResource("Resource_s1"), SubResourc
 time_limit = 240
 allowed_losses = 1
 show_mouse_cue = false
+whirlpool_count = 1
+whirlpool_fallback = PackedVector2Array(110, 485)
+whirlpool_strength = 0.8

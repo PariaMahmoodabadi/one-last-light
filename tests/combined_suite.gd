@@ -1,0 +1,534 @@
+extends SceneTree
+## godot --headless --path . --fixed-fps 60 --script res://tests/combined_suite.gd
+## Phases 3 & 4 together: engine damage, the rebalanced oxygen, the Oxygen Boost, random rocks and
+## whirlpools, played end to end by RescueBot on the real scene with the movement keys and E.
+## 1. The oxygen curve over many seeded layouts (planner on real routes, no play).
+## 2. The designed boost challenges (Level 8 seed 70 and Level 6 seed 120, starting boat, nearest
+##    first, found and confirmed by tests/tools/boost_challenge_search.gd): no boost -> 2 stars, the
+##    boost pressed just before the first at-risk pickup -> 3 stars, pressed just after it -> 2 stars.
+## 3. The eighteen Level 8-10 scenarios (see SCENARIOS below and TESTING.md).
+## Fixtures (granted tiers, the boost answered without the menu, teleports) are marked "(fixture)".
+
+const MOUSE_SECONDS := 1.0
+const SAIL_IN_SECONDS := 3.0
+const OXYGEN_SEEDS := 20
+## The designed boost challenges: [level, seed, survivors picked up in the red without the boost, in
+## the order nearest-first reaches them].
+const CHALLENGES := [[8, 70, [6]], [6, 120, [5, 1]]]
+
+var checks: int = 0
+var failures: Array[String] = []
+var main: Node
+var manager: RescueGameManager
+var boat: RescueBoat
+var bot: RescueBot
+var messages: Array[String] = []
+var damage_events: int = 0
+var restore_events: Array[bool] = []
+var full_refusals: int = 0
+var boosts: int = 0
+var pickup_times: Dictionary = {}
+var red_at_pickup: Array[int] = []
+## The boat's top speed while damaged and outside every pull (sampled every physics frame).
+var damaged_top_speed: float = 0.0
+var damaged_open_frames: int = 0
+## Sampling starts a second after the hit: the boat first sheds the speed it carried into the rock.
+var damaged_since: float = 0.0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(main)
+	await process_frame
+	manager = main.get("manager") as RescueGameManager
+	boat = manager.boat
+	bot = RescueBot.new(self, manager, main.get_node("World"))
+	manager.notification.connect(func(text: String, _tone: String) -> void: messages.append(text))
+	manager.engine_damaged.connect(func() -> void:
+		damage_events += 1
+		damaged_since = manager.elapsed_time)
+	manager.engine_restored.connect(func(by_rescue: bool) -> void: restore_events.append(by_rescue))
+	manager.boat_full_refused.connect(func() -> void: full_refusals += 1)
+	manager.boost_applied.connect(func(_seconds: float) -> void: boosts += 1)
+	physics_frame.connect(_sample_speed)
+	_check_boost_rules_unchanged()
+	await _check_oxygen_curve()
+	await _check_boost_challenges()
+	await _check_hard_levels()
+	_finish()
+
+
+# --- 1. The oxygen curve -----------------------------------------------------------------------
+
+func _check_boost_rules_unchanged() -> void:
+	var entry := ShopCatalog.upgrade("boost")
+	_expect(int(entry["unlock_level"]) == 5 and entry["tiers"] == [400] and is_equal_approx(RescueGameManager.BOOST_SECONDS, 15.0) and ShopCatalog.max_level("boost") == 1,
+		"The Oxygen Boost is unchanged: unlocks at Level 5, 400 LP, +15 s, bought once per campaign")
+
+
+func _check_oxygen_curve() -> void:
+	main.call("_leave_level")
+	manager.economy.reset_campaign()
+	var means: Array[float] = []
+	var hit_safe := 0
+	var hit_runs := 0
+	for index in range(manager.levels.size()):
+		var level := manager.levels[index]
+		manager.load_level(index)
+		var total := 0.0
+		var worst := INF
+		for layout_seed in range(1, OXYGEN_SEEDS + 1):
+			manager.next_layout_seed = 7000 + layout_seed
+			manager.prepare_round()
+			bot.refresh_routes()
+			var list := bot.people()
+			var wait := _boat_wait(level)
+			var plan := bot.planner.best_plan(list, 1, boat.base_speed, wait, true)
+			total += float(plan["min_ratio"])
+			worst = minf(worst, plan["min_ratio"])
+			if level.engine_damage:
+				# One rock hit on the way out of the first trip: the slow leg and the stop.
+				var ram := bot.ram_target()
+				if not ram.is_empty():
+					hit_runs += 1
+					var damaged := bot.planner.best_plan(list, 1, boat.base_speed, wait, true, _damage(ram, 0, "out"))
+					if damaged["min_ratio"] > Survivor.CRITICAL_RATIO:
+						hit_safe += 1
+		means.append(total / OXYGEN_SEEDS)
+		_expect(worst > Survivor.CRITICAL_RATIO, "Level %d: in all %d seeded layouts the starting boat can still earn three stars (tightest air share %.0f%%, mean %.0f%%)" % [level.level_number, OXYGEN_SEEDS, worst * 100.0, means[index] * 100.0])
+	var groups := [[0, 1], [2, 3, 4], [5, 6], [7, 8, 9]]
+	var names := ["Levels 1-2", "Levels 3-5", "Levels 6-7", "Levels 8-10"]
+	var group_means: Array[float] = []
+	for group: Array in groups:
+		var sum := 0.0
+		for index: int in group:
+			sum += means[index]
+		group_means.append(sum / group.size())
+	for index in range(1, groups.size()):
+		_expect(group_means[index] < group_means[index - 1], "%s are tighter than %s (mean tightest air share %.0f%% < %.0f%%)" % [names[index], names[index - 1], group_means[index] * 100.0, group_means[index - 1] * 100.0])
+	_expect(means[0] > 0.75 and means[1] > 0.6, "Levels 1-2 stay forgiving (%.0f%%, %.0f%%)" % [means[0] * 100.0, means[1] * 100.0])
+	_expect(hit_runs >= OXYGEN_SEEDS * 3 - 3 and hit_safe == hit_runs,
+		"Levels 8-10: with one rock hit on the first trip, the best plan still keeps everyone out of the red in %d of %d layouts" % [hit_safe, hit_runs])
+
+
+# --- 2. The designed boost challenges ----------------------------------------------------------
+
+func _check_boost_challenges() -> void:
+	for challenge: Array in CHALLENGES:
+		var number: int = challenge[0]
+		var layout_seed: int = challenge[1]
+		var risky: Array = challenge[2]
+		var at_risk: int = risky[0]
+		var label := "Boost challenge, Level %d seed %d (starting boat, nearest first)" % [number, layout_seed]
+		# No boost: the at-risk survivors are picked up in the red.
+		var none := await _play_nearest(number, layout_seed, false, -1)
+		_expect(none["won"] and none["lost"] == 0 and none["stars"] == 2 and none["red"] == risky, "%s: without the boost %s are picked up in the red: 2 stars (%s)" % [label, str(risky), str(none)])
+		# The boost pressed just before the at-risk pickup: everyone is lifted in time.
+		var timely := await _play_nearest(number, layout_seed, true, at_risk)
+		_expect(timely["won"] and timely["stars"] == 3 and timely["boosts"] == 1 and timely["red"].is_empty() and manager.economy.boost_used,
+			"%s: the boost pressed just before that pickup lifts everyone out of the red: 3 stars (%s)" % [label, str(timely)])
+		# Too late: the same boost pressed right after the at-risk pickup. It lifts whoever is still in
+		# the water (or, with nobody left there, is refused and kept: never wasted); the star is lost.
+		var late := await _play_nearest(number, layout_seed, true, -1, at_risk)
+		var anyone_left: bool = none["order"].find(at_risk) < none["order"].size() - 1
+		_expect(late["won"] and late["stars"] == 2 and late["red"] == [at_risk] and late["boosts"] == (1 if anyone_left else 0) and manager.economy.has_boost == not anyone_left,
+			"%s: pressed just after that pickup it comes too late and the star is lost; %s (%s)" % [label, "it is spent on the others" if anyone_left else "with nobody left in the water it is refused and kept", str(late)])
+
+
+## Plays a level with the starting boat, one survivor per trip, nearest first. With boost the boost is
+## owned and taken along; it is pressed just before survivor boost_before is picked up, or just after
+## survivor boost_after is.
+func _play_nearest(number: int, layout_seed: int, boost: bool, boost_before: int, boost_after: int = -1) -> Dictionary:
+	await _start(number, layout_seed, 1, 0, boost)
+	var list := bot.people()
+	var order: Array = range(list.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return bot.planner.distance(bot.planner.harbor_gate, list[a]["position"]) < bot.planner.distance(bot.planner.harbor_gate, list[b]["position"]))
+	var trips: Array = []
+	for index: int in order:
+		trips.append([list[index]["id"]])
+	bot.on_pickup = func(person: Survivor) -> void:
+		if person.survivor_id == boost_before:
+			main.call("_on_boost_pressed")
+	var after := func(person: Survivor) -> void:
+		if person.survivor_id == boost_after:
+			main.call("_on_boost_pressed")
+	manager.survivor_boarded.connect(after)
+	await bot.play({"trips": trips})
+	manager.survivor_boarded.disconnect(after)
+	bot.on_pickup = Callable()
+	await bot.finish_last_signal(1, boat.base_speed)
+	var outcome := await _outcome()
+	outcome["order"] = trips.map(func(trip: Array) -> int: return trip[0])
+	return outcome
+
+
+# --- 3. Levels 8-10 ----------------------------------------------------------------------------
+
+func _check_hard_levels() -> void:
+	# 1. No upgrades.
+	for number in [8, 9, 10]:
+		var clean := await _play_best(number, 100 + number, 1, 0)
+		_expect(clean["won"] and clean["stars"] == 3 and clean["damage"] == 0 and clean["accidents"] == 0, "Level %d, no upgrades: the best plan wins with three stars, no rock hit, no sinking (%s)" % [number, str(clean)])
+		if number == 10:
+			_expect(manager.active_whirlpools().size() == 3, "Level 10: the bot steered around three live whirlpools")
+	# 2-4. A rock hit on the way out of a later trip, with each engine tier.
+	for config in [[8, 0, 1], [9, 1, 1], [10, 2, 2]]:
+		await _collision_run(config[0], 110 + config[0], 1, config[1], config[2])
+	# 5-6. Bigger boats.
+	var two := await _play_best(9, 120, 2, 0)
+	_expect(two["won"] and two["stars"] == 3, "Level 9, Capacity 1/2: two at a time, three stars (%s)" % str(two))
+	var three := await _play_best(10, 121, 3, 2)
+	_expect(three["won"] and three["stars"] == 3, "Level 10, Capacity 2/2 and Engine 2/2: three stars (%s)" % str(three))
+	# 7-10. The boost: taken through the question, refused too early, used, then gone.
+	await _check_boost_in_hard_levels()
+	# 11. Three whirlpools: Level 10's runs above steer around all three (checked there).
+	# 12. Several urgent survivors at once (Level 8 seed 165: two at risk).
+	await _check_whirlpools_and_urgent()
+	# 13-15. Damage, then a pickup; damage while full; home to the harbor while damaged.
+	await _check_damage_while_full()
+	# 16. More seeds, each with a hit.
+	for number in [8, 9, 10]:
+		for layout_seed in [131, 132, 133]:
+			await _collision_run(number, layout_seed + number * 10, 1, 0, 1)
+	# 17-18. The automatic restart after a sinking, and a manual retry.
+	await _check_restarts()
+
+
+## A run with a deliberate rock hit on trip `trip`'s way out; the plan allows for the hit
+## (LevelPlanner's damage option: the detour, the stop, then 75 % pace until the next pickup). The bot
+## must really sail at that pace: in open water after the hit its speed is 75 % of the upgraded one.
+func _collision_run(number: int, layout_seed: int, capacity: int, engine: int, trip: int) -> void:
+	await _start(number, layout_seed, capacity, engine, false)
+	var label := "Level %d, Engine %d/2, capacity %d, seed %d, rock hit on trip %d" % [number, engine, capacity, layout_seed, trip + 1]
+	var ram := bot.ram_target()
+	_expect(not ram.is_empty(), "%s: a rock with a clear run-up near the harbor" % label)
+	if ram.is_empty():
+		return
+	var speed := boat.base_speed * boat.speed_multiplier
+	var list := bot.people()
+	var damage := _damage(ram, trip, "out")
+	var plan := bot.planner.best_plan(list, capacity, speed, RescueBot.DECISION_SECONDS, true, damage)
+	var clean := _replay_like(plan, list, capacity, speed, {})
+	var first: int = plan["trips"][trip][0]
+	await bot.play(plan, ram.merged({"trip": trip, "when": "out"}))
+	await bot.finish_last_signal(capacity, speed)
+	var outcome := await _outcome()
+	_expect(outcome["damage"] == 1 and (restore_events.size() == 1 and restore_events[0]) and not boat.engine_damaged,
+		"%s: one hit damaged the engine; the next pickup (%02d) repaired it (%s)" % [label, first, str(outcome)])
+	# With at least a second of open water on the slow leg, the bot reaches the damaged top speed.
+	var reached := damaged_open_frames < 60 or damaged_top_speed > speed * 0.75 - 4.0
+	_expect(reached and damaged_top_speed <= speed * 0.75 + 1.5,
+		"%s: from the hit to that pickup the bot sails at the damaged %.1f px/s the plan assumes (top in open water %.1f px/s over %d frames; the plan allows %.1f s for the hit)" % [label, speed * 0.75, damaged_top_speed, damaged_open_frames, plan["pickup_times"][first] - clean["pickup_times"][first]])
+	_expect(outcome["won"] and outcome["lost"] == 0 and outcome["stars"] >= 2, "%s: everyone is rescued, nobody drowns (%s)" % [label, str(outcome)])
+	# At the bot's own measured pace (it sails slower than the plan's ideal line), does the plan with
+	# the hit keep everyone out of the red? Then the bot must earn three stars.
+	var last: int = plan["trips"].back().back() # (Level 10's last signal is not part of the plan.)
+	var pace: float = maxf(pickup_times.get(last, 0.0) / plan["pickup_times"][last], 1.0)
+	var paced := _replay_like(plan, list, capacity, speed / pace, damage)
+	if paced["min_ratio"] > Survivor.CRITICAL_RATIO + 0.05:
+		_expect(outcome["stars"] == 3, "%s: at the bot's pace (x%.2f) the plan keeps %.0f%% air at the tightest pickup even with the hit: three stars (%s)" % [label, pace, paced["min_ratio"] * 100.0, str(outcome)])
+	else:
+		print("NOTE %s: at the bot's pace (x%.2f) the plan with the hit leaves %.0f%% air at the tightest pickup; %d stars" % [label, pace, paced["min_ratio"] * 100.0, outcome["stars"]])
+
+
+func _check_boost_in_hard_levels() -> void:
+	# 7. Boost available: offered before Level 8, taken through the question.
+	main.call("_leave_level")
+	manager.economy.reset_campaign()
+	manager.economy.levels["boost"] = 1 # (fixture) bought
+	for number in range(1, 8):
+		manager.economy.best_stars[number] = 3 # (fixture) Levels 1-7 won
+	manager.load_level(7)
+	main.set("_briefing_seen", true)
+	manager.next_layout_seed = 140
+	main.call("_ask_boost")
+	_expect(main.find_child("BoostQuestion", true, false) != null, "Level 8: with the boost owned, the player is asked to take it along")
+	main.call("_answer_boost", true)
+	await _finish_intro()
+	# 9. Too early: during the countdown nothing happens (checked by the progression suite too).
+	_expect(manager.boost_armed and manager.can_use_boost(), "Level 8: once the level runs, the boost can be used")
+	# 8 and 10. Used at the start of the first trip: +15 s for everyone in the water, then gone.
+	bot.refresh_routes()
+	var speed := boat.base_speed * boat.speed_multiplier
+	var plan := bot.planner.best_plan(bot.people(), 1, speed, RescueBot.DECISION_SECONDS, true)
+	var air: Dictionary = {}
+	var lifted: Array = []
+	bot.on_trip = func(trip: int) -> void:
+		if trip == 0:
+			for person in manager.survivors:
+				air[person.survivor_id] = person.oxygen_remaining
+			main.call("_on_boost_pressed")
+			for person in manager.survivors:
+				if person.state == Survivor.State.ACTIVE and person.oxygen_remaining >= air[person.survivor_id] + 14.9 and person.boost_flash > 0.0:
+					lifted.append(person.survivor_id)
+	_prepare_bot()
+	await bot.play(plan)
+	bot.on_trip = Callable()
+	var outcome := await _outcome()
+	_expect(outcome["boosts"] == 1 and lifted.size() == plan["trips"].size(), "Level 8: the boost gave every survivor in the water +15 s and the oxygen-tank pulse (%d lifted)" % lifted.size())
+	_expect(outcome["won"] and outcome["stars"] == 3 and manager.economy.boost_used and not manager.economy.has_boost, "Level 8: won with three stars; the boost is spent (%s)" % str(outcome))
+	# 8. Consumed: not offered again, no button, and the next level is still won.
+	main.call("_leave_level")
+	manager.load_level(8)
+	_expect(not manager.economy.has_boost and not manager.boost_armed, "Level 9: the spent boost is not offered again")
+	manager.next_layout_seed = 141
+	manager.start_round()
+	await _frames(2)
+	var button := main.get("_boost_button") as BoostButton
+	_expect(not button.visible and not manager.can_use_boost(), "Level 9: no boost button")
+	var after := await _play_prepared(1, 0)
+	_expect(after["won"] and after["stars"] == 3, "Level 9 after the boost is spent: still won with three stars, no deadlock (%s)" % str(after))
+
+
+func _check_whirlpools_and_urgent() -> void:
+	# Level 8 seed 165, starting boat, nearest first: survivors 06 and 02 would be picked up red.
+	await _start(8, 165, 1, 0, true)
+	var list := bot.people()
+	var order: Array = range(list.size())
+	order.sort_custom(func(a: int, b: int) -> bool: return bot.planner.distance(bot.planner.harbor_gate, list[a]["position"]) < bot.planner.distance(bot.planner.harbor_gate, list[b]["position"]))
+	var trips: Array = []
+	for index: int in order:
+		trips.append([list[index]["id"]])
+	var at_risk := [6, 2]
+	var first_risk := -1
+	for trip: Array in trips:
+		if first_risk < 0 and trip[0] in at_risk:
+			first_risk = trip[0]
+	var report: Dictionary = {}
+	bot.on_pickup = func(about_to_board: Survivor) -> void:
+		if about_to_board.survivor_id != first_risk:
+			return
+		var urgent := 0 # Yellow or red: at or under half their air.
+		for person in manager.survivors:
+			if person.state == Survivor.State.ACTIVE and person.oxygen_remaining <= person.warning_seconds():
+				urgent += 1
+		report["urgent"] = urgent
+		main.call("_on_boost_pressed")
+		var wrong := 0
+		for person in manager.survivors:
+			if (person.state == Survivor.State.ACTIVE) != (person.boost_flash > 0.0):
+				wrong += 1
+		report["wrong_flash"] = wrong
+	await bot.play({"trips": trips})
+	bot.on_pickup = Callable()
+	var outcome := await _outcome()
+	_expect(int(report.get("urgent", 0)) >= 2 and report.get("wrong_flash", -1) == 0,
+		"Level 8: with %d urgent survivors in the water one boost lifts them all, and only survivors in the water pulse (%s)" % [report.get("urgent", 0), str(report)])
+	_expect(outcome["won"] and outcome["stars"] == 3 and outcome["accidents"] == 0 and outcome["red"].is_empty(),
+		"Level 8: boosted just in time, 06 and 02 stay out of the red: three stars (%s)" % str(outcome))
+
+
+func _check_damage_while_full() -> void:
+	await _start(9, 150, 1, 0, false)
+	var ram := bot.ram_target()
+	var speed := boat.base_speed
+	var plan := bot.planner.best_plan(bot.people(), 1, speed, RescueBot.DECISION_SECONDS, true, _damage(ram, 0, "back"))
+	var report: Dictionary = {}
+	var hook := func(trip: int) -> void:
+		if trip == 1:
+			report["damaged_at_trip_2"] = boat.engine_damaged
+	bot.on_trip = hook
+	# After the first pickup the boat (capacity 1) is full; the hit comes on the way home.
+	var after_hit := func() -> void:
+		report["full_when_hit"] = boat.is_full() and boat.engine_damaged
+		var refusals := full_refusals
+		manager.try_interact() # E pressed while full and damaged: refused, still damaged
+		report["refused"] = full_refusals == refusals + 1 and boat.engine_damaged
+		damaged_top_speed = 0.0
+		damaged_since = manager.elapsed_time
+	manager.engine_damaged.connect(after_hit, CONNECT_ONE_SHOT)
+	await bot.play(plan, ram.merged({"trip": 0, "when": "back"}))
+	bot.on_trip = Callable()
+	var outcome := await _outcome()
+	_expect(report.get("full_when_hit", false) and report.get("refused", false), "Level 9: hit while the boat is full: damaged; E beside nobody is refused and repairs nothing (%s)" % str(report))
+	_expect(damaged_top_speed > 0.0 and damaged_top_speed <= speed * 0.75 + 1.5, "Level 9: home to the harbor at no more than 75%% speed (top %.1f px/s)" % damaged_top_speed)
+	_expect(report.get("damaged_at_trip_2", false), "Level 9: unloading while others are still in the water does not repair the engine")
+	_expect(outcome["damage"] == 1 and (restore_events.size() == 1 and restore_events[0]) and outcome["won"] and outcome["stars"] == 3,
+		"Level 9: the next rescue repairs it, and the level is won with three stars (%s)" % str(outcome))
+
+
+func _check_restarts() -> void:
+	# 17. The automatic restart after a sinking: a new sea, a sound engine, one life less.
+	main.call("_leave_level")
+	manager.economy.reset_campaign()
+	for number in range(1, 10):
+		manager.economy.best_stars[number] = 3 # (fixture) Levels 1-9 won
+	manager.load_level(9)
+	main.set("_briefing_seen", true)
+	main.call("_begin_level_intro")
+	await _finish_intro()
+	main.call("_hide_whirlpool_tip")
+	var first_seed := manager.layout_seed
+	_prepare_bot()
+	var ram := bot.ram_target()
+	await bot.ram_rock(ram)
+	_expect(boat.engine_damaged, "Level 10: the boat is damaged before it sinks")
+	var lives: int = main.call("lives_left")
+	var pool: Whirlpool = manager.active_whirlpools()[0]
+	boat.global_position = pool.global_position + Vector2(18, 0) # (fixture) into the eye
+	boat.velocity = Vector2.ZERO
+	await _until(func() -> bool: return manager.sinking, 4.0)
+	await _until(func() -> bool: return not manager.sinking and manager.round_active, 25.0)
+	main.call("_hide_whirlpool_tip")
+	_expect(manager.accidents == 1 and int(main.call("lives_left")) == lives - 1 and manager.layout_seed != first_seed and not boat.engine_damaged,
+		"Level 10: the automatic restart costs one life, lays out a new sea (seed %d -> %d) and repairs the engine" % [first_seed, manager.layout_seed])
+	var restarted := await _play_prepared(1, 0)
+	_expect(restarted["won"] and restarted["stars"] >= 2, "Level 10: the restarted attempt is played to victory (%s)" % str(restarted))
+	# 18. A manual retry: a new sea, a sound engine, every life back.
+	main.call("_leave_level")
+	manager.load_level(8)
+	main.call("_begin_level_intro")
+	await _finish_intro()
+	_prepare_bot()
+	await bot.ram_rock(bot.ram_target())
+	var damaged_seed := manager.layout_seed
+	_expect(boat.engine_damaged, "Level 9: damaged before the retry")
+	main.call("_leave_level")
+	main.call("_retry_round")
+	await _finish_intro()
+	_expect(manager.layout_seed != damaged_seed and not boat.engine_damaged and manager.accidents == 0,
+		"Level 9: a manual retry lays out a new sea (seed %d -> %d) with a sound engine" % [damaged_seed, manager.layout_seed])
+	var retried := await _play_prepared(1, 0)
+	_expect(retried["won"] and retried["stars"] == 3, "Level 9: the retry is won with three stars (%s)" % str(retried))
+
+
+# --- helpers ------------------------------------------------------------------------------------
+
+func _start(number: int, layout_seed: int, capacity: int, engine: int, boost: bool) -> void:
+	bot.release()
+	main.call("_leave_level")
+	manager.economy.reset_campaign()
+	manager.economy.levels["capacity"] = capacity - manager.economy.starting_capacity # (fixture)
+	manager.economy.levels["engine"] = engine # (fixture)
+	if boost:
+		manager.economy.levels["boost"] = 1 # (fixture) bought
+	manager.load_level(number - 1)
+	manager.boost_armed = boost # (fixture) "YES, BRING IT"
+	manager.next_layout_seed = layout_seed
+	manager.start_round()
+	_prepare_bot()
+	await physics_frame
+
+
+func _prepare_bot() -> void:
+	for person in manager.survivors: # Survivors are made per level.
+		if not person.picked_up.is_connected(_on_picked_up):
+			person.picked_up.connect(_on_picked_up)
+	main.call("_hide_whirlpool_tip")
+	manager.lighthouse.set_process(false) # The bot aims the beam itself (RescueBot.survey).
+	bot.refresh_routes()
+	bot.failed = false
+	bot.fail_reason = ""
+	damage_events = 0
+	restore_events.clear()
+	boosts = 0
+	pickup_times.clear()
+	red_at_pickup.clear()
+	damaged_top_speed = 0.0
+	damaged_open_frames = 0
+	damaged_since = 0.0
+
+
+func _play_best(number: int, layout_seed: int, capacity: int, engine: int) -> Dictionary:
+	await _start(number, layout_seed, capacity, engine, false)
+	return await _play_prepared(capacity, engine)
+
+
+## Plays the running attempt with the best plan for this boat.
+func _play_prepared(capacity: int, _engine: int) -> Dictionary:
+	_prepare_bot()
+	var speed := boat.base_speed * boat.speed_multiplier
+	var plan := bot.planner.best_plan(bot.people(), capacity, speed, RescueBot.DECISION_SECONDS, true)
+	await bot.play(plan)
+	await bot.finish_last_signal(capacity, speed)
+	return await _outcome()
+
+
+func _outcome() -> Dictionary:
+	await _until(func() -> bool: return not manager.round_active, 2.0)
+	bot.release()
+	return {"won": manager.result == RescueGameManager.Result.VICTORY, "stars": manager.level_stars, "lost": manager.lost_count,
+		"accidents": manager.accidents, "damage": damage_events, "boosts": boosts, "red": red_at_pickup.duplicate(),
+		"elapsed": snappedf(manager.elapsed_time, 0.1), "bot": bot.fail_reason}
+
+
+## The damage option of LevelPlanner.best_plan for a deliberate hit.
+func _damage(ram: Dictionary, trip: int, when: String) -> Dictionary:
+	return {"trip": trip, "when": when, "via": ram["via"], "hit": ram["hit"], "factor": manager.level.engine_damage_speed, "stop": 2.0}
+
+
+## The same trips replayed with another damage option (an empty one: no hit).
+func _replay_like(plan: Dictionary, list: Array, capacity: int, speed: float, damage: Dictionary) -> Dictionary:
+	var order: Array = []
+	var mask := 0
+	for trip: Array in plan["trips"]:
+		if not order.is_empty():
+			mask |= 1 << (order.size() - 1)
+		for id in trip:
+			for index in range(list.size()):
+				if list[index]["id"] == id:
+					order.append(index)
+	return bot.planner._replay(list, order, mask, capacity, speed, RescueBot.DECISION_SECONDS, damage)
+
+
+func _boat_wait(level: LevelDefinition) -> float:
+	return MOUSE_SECONDS + level.boat_delay_after_mouse + SAIL_IN_SECONDS if level.boat_waits_for_mouse else 0.0
+
+
+func _on_picked_up(person: Survivor) -> void:
+	pickup_times[person.survivor_id] = manager.elapsed_time
+	if person.is_critical():
+		red_at_pickup.append(person.survivor_id)
+
+
+## Open water only: no current, and over 45 px from every rock (where the careful bot eases off).
+func _sample_speed() -> void:
+	if manager == null or not boat.engine_damaged or not manager.round_active or boat.drift.length() > 0.01 or manager.elapsed_time < damaged_since + 1.0:
+		return
+	for rock in manager.active_rocks():
+		if boat.global_position.distance_to(rock.global_position) - rock.radius - 12.0 < 45.0:
+			return
+	damaged_top_speed = maxf(damaged_top_speed, boat.velocity.length())
+	damaged_open_frames += 1
+
+
+func _finish_intro() -> void:
+	await _until(func() -> bool: return main.get("_intro_active") != true, 8.0)
+	if main.get("_awaiting_mouse") == true:
+		main.call("_on_first_mouse_move")
+	await _until(func() -> bool: return main.get("_boat_delay") < 0.0 and main.get("_late_arrival") != true, 12.0)
+	if main.get("_showcase_active") == true:
+		main.call("_end_showcase", true)
+	await _frames(2)
+
+
+func _frames(count: int) -> void:
+	for frame in range(count):
+		await process_frame
+
+
+func _until(condition: Callable, seconds: float) -> void:
+	var frames := 0
+	while not condition.call() and frames < roundi(seconds * 60.0):
+		await process_frame
+		frames += 1
+
+
+func _expect(condition: bool, description: String) -> void:
+	checks += 1
+	if condition:
+		print("PASS: " + description)
+	else:
+		failures.append(description)
+		push_error("FAIL: " + description)
+
+
+func _finish() -> void:
+	bot.release()
+	print("COMBINED SUITE: %d/%d checks passed" % [checks - failures.size(), checks])
+	main.queue_free()
+	quit(0 if failures.is_empty() else 1)

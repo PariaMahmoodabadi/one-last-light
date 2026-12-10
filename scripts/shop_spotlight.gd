@@ -13,11 +13,11 @@ extends Control
 ##   replaces that card's stamp (one stamp per card).
 ## Only the tooltip's own buttons take input. Everything else is drawing.
 
-const DIM := Color(0.01, 0.03, 0.06, 0.52)
+const DIM := Color(0.02, 0.02, 0.025, 0.52)
 const GOLD := Color("ffda92")
 const TEAL := Color("7fe0cc")
 const INK := Color("0d1c29")
-const TIP_FILL := Color(0.05, 0.12, 0.17, 0.97)
+const TIP_FILL := Color(0.14, 0.14, 0.14, 0.97)
 const PAD := 8.0
 const RADIUS := 12.0
 const FADE_SECONDS := 0.25

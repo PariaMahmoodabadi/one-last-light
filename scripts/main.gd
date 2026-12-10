@@ -3,20 +3,28 @@ extends Node2D
 
 const SEA_RECT := Rect2(24, 116, 1104, 452)
 const INK := Color("0d1c29")
-const PANEL := Color("142937")
+const PANEL := GameArt.PANEL_FILL
+## Fill of the floating notices (banner, callout, title card, upgrade moment), a shade under PANEL.
+const OVERLAY := Color8(30, 30, 31, 242)
 const TEXT := Color("e4ece8")
 const MUTED := Color("91abb7")
 const TEAL := Color("7fe0cc")
 const GOLD := Color("ffda92")
 ## Top bar, left to right: the boat's seats, the lives, the level progress bar and the Light Points,
 ## all drawn as icons. The level dots and number sit top right.
-const HEART_SIZE := 26.0
-const HEART_PITCH := 34.0
-const SEATS_POS := Vector2(16, 42)
-const HEARTS_POS := Vector2(175, 49)
-const PROGRESS_POS := Vector2(395, 42)
-const POINTS_POS := Vector2(985, 42)
+## Header.png's layout at the design's 0.6, inside the header panel (GameArt.HEADER_RECT): the boat
+## and its seats on the left, the hearts, the rescue bar in the middle, the Light Points on the right.
+const HEART_SIZE := 16.0
+const HEART_PITCH := 17.0
+const SEATS_POS := Vector2(10, 7)
+const HEARTS_POS := Vector2(210, 20)
+const PROGRESS_POS := Vector2(457, 11)
+const POINTS_POS := Vector2(1038, 9)
 const MENU_WIDTH := 660.0
+## Level-Complete-page.png: a 1200 x 600 panel at 0.6.
+const RESULTS_WIDTH := 720.0
+## Level-Complete-page.png's three buttons (248 x 53 at 0.6).
+const RESULT_BUTTON := Vector2(149, 32)
 const SHOP_WIDTH := 900.0
 ## Shop cards: three on top (Boat Capacity, Boat Engine, Lighthouse Power), two centred below.
 const SHOP_CARD_WIDTH := 266.0
@@ -55,10 +63,11 @@ const COUNTDOWN_CENTER := Vector2(576, 226)
 const ARRIVAL_START_Y := SEA_RECT.position.y - 76.0
 ## Pointer distance (px) that counts as the player's first deliberate mouse movement.
 const FIRST_MOUSE_MOVE_DISTANCE := 24.0
-## Night: the water is drawn towards NIGHT_SEA by up to NIGHT_TINT of the level's darkness.
-const SEA_COLOR := Color("102b3d")
+## Night: the ocean art is shaded with NIGHT_SEA by up to NIGHT_TINT of the level's darkness.
 const NIGHT_SEA := Color("03090e")
 const NIGHT_TINT := 0.8
+## The colour the illustrated rocks, island and harbor are shaded towards at full night.
+const NIGHT_OBJECTS := Color(0.42, 0.47, 0.58)
 const DAWN_SEA := Color("1f4c60")
 ## Level title card (Levels 6-10): shown under the countdown, then held and faded after GO.
 const TITLE_HOLD_SECONDS := 1.6
@@ -80,6 +89,10 @@ var _points_badge: PointsBadge
 var _context: Label
 var _notice: Label
 var _round_label: Label
+## The header's "ONE LAST LIGHT" title; while the engine is damaged (Levels 8-10) the header shows
+## _engine_label ("ENGINE 75%") in its place, so the indicator never covers the chart.
+var _title_label: Label
+var _engine_label: Label
 var _menu: Control
 var _menu_box: VBoxContainer
 var _hearts: Array[LifeHeart] = []
@@ -114,6 +127,18 @@ var _late_arrival: bool = false
 var _heart_break: HeartBreak
 var _heart_freeze: bool = false
 var _results_pending: bool = false
+## The boat sank with lives left: the level restarts once the heart-break is over.
+var _restart_pending: bool = false
+## This attempt is the automatic restart after a sinking (the first-whirlpool tip is not repeated).
+var _restarted_after_accident: bool = false
+## The first-whirlpool tip (Level 3): its panel and the seconds it has left.
+var _whirlpool_tip: PanelContainer
+var _whirlpool_tip_time: float = 0.0
+## The tip found no free spot yet and waits (see _whirlpool_tip_spot); tried again every half second.
+var _whirlpool_tip_deferred: bool = false
+var _whirlpool_tip_retry: float = 0.0
+## How often the tip had to wait this session (tests expect none).
+var whirlpool_tip_deferrals: int = 0
 ## Level 1 guided tour and the first-sighting warning.
 var _tour_layer: CanvasLayer
 var _tour: TourOverlay
@@ -123,6 +148,9 @@ var _banner_time: float = 0.0
 var _sighting_shown: bool = false
 ## How long the gold banner fades out at the end of its time (it stays reading_seconds in all).
 const BANNER_FADE_SECONDS := 0.6
+## Level 3's first-whirlpool tip.
+const WHIRLPOOL_TIP_TITLE := "WATCH OUT! WHIRLPOOLS PULL YOUR BOAT IN!"
+const WHIRLPOOL_TIP_NOTE := "Steer away before you reach the center."
 var _banner_queue: Array[String] = []
 var _last_full_bubble: int = -100000
 ## Level 1: the progress bar is explained while the boat is on its way.
@@ -165,10 +193,16 @@ var _shop_back: Button
 
 
 func _ready() -> void:
+	# The art is drawn smaller than its source pixels: mipmaps keep it smooth (World inherits this).
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_build_hud()
 	_build_countdown()
 	_build_cue()
 	_build_tour_and_feedback()
+	for layer: CanvasLayer in [_hud, _tour_layer]:
+		for child in layer.get_children():
+			if child is CanvasItem:
+				(child as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	manager.notification.connect(_on_notification)
 	manager.survivor_lost.connect(_on_survivor_lost)
 	manager.survivor_spotted.connect(_on_survivor_spotted)
@@ -183,6 +217,13 @@ func _ready() -> void:
 	manager.round_ended.connect(_show_results)
 	manager.last_signal_raised.connect(_on_last_signal_raised)
 	manager.dinghy_delivered.connect(_on_dinghy_delivered)
+	manager.boat_sinking.connect(_on_boat_sinking)
+	manager.boat_sank.connect(_on_boat_sank)
+	manager.engine_damaged.connect(_on_engine_damaged)
+	var sail_in := PackedVector2Array()
+	for step in range(25):
+		sail_in.append(_arrival_position(step / 24.0))
+	manager.arrival_path = sail_in # Random rocks keep clear of the boat's sail-in.
 	manager.configure(boat, lighthouse, harbor, $World/Survivors)
 	_flares = DistressFlares.new()
 	_flares.manager = manager
@@ -204,6 +245,7 @@ func _process(delta: float) -> void:
 	_advance_boost_button(delta)
 	_advance_title_card(delta)
 	_advance_finale(delta)
+	_advance_whirlpool_tip(delta)
 	_redraw_sea_if_needed()
 	_refresh_hud()
 	harbor.set_boat_present(harbor.contains_point(boat.global_position))
@@ -247,27 +289,28 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(0, 0, 1152, 648), INK)
+	# Background.png's dark frame and Workspace.png's ocean, placed exactly as in the design (0.6).
+	draw_rect(Rect2(0, 0, 1152, 648), GameArt.BACKGROUND_COLOR)
+	var workspace := GameArt.WORKSPACE
+	draw_texture_rect(workspace, Rect2(GameArt.canvas_to_screen(GameArt.WORKSPACE_POS), workspace.get_size() * GameArt.CANVAS_SCALE), false)
 	# Night darkens the water (the beam then stands out more); the finale's dawn brightens it again.
-	var sea := SEA_COLOR.lerp(NIGHT_SEA, _drawn_darkness * NIGHT_TINT).lerp(DAWN_SEA, _dawn)
-	draw_rect(SEA_RECT, sea)
-	var grid := Color(0.30, 0.52, 0.61, 0.065 * (1.0 - 0.6 * _drawn_darkness))
-	for x in range(48, 1128, 72):
-		draw_line(Vector2(x, 117), Vector2(x, 567), grid, 1.0)
-	for y in range(136, 568, 72):
-		draw_line(Vector2(25, y), Vector2(1127, y), grid, 1.0)
+	var night := _drawn_darkness * NIGHT_TINT * (1.0 - _dawn)
+	if night > 0.0:
+		draw_rect(Rect2(0, 0, 1152, 648), Color(NIGHT_SEA, night))
 	if _dawn > 0.0:
+		draw_rect(Rect2(0, 0, 1152, 648), Color(DAWN_SEA, 0.25 * _dawn))
 		# First light on the eastern horizon behind the harbor.
 		for band in range(6):
 			var width := 60.0 + band * 55.0
 			draw_rect(Rect2(SEA_RECT.end.x - width, SEA_RECT.position.y, width, SEA_RECT.size.y), Color(1.0, 0.78, 0.5, 0.035 * _dawn))
-	# Orientation marks and sea chart boundary remain readable at a glance.
-	draw_rect(SEA_RECT, Color("35505d"), false, 1.0)
-	draw_string(ThemeDB.fallback_font, Vector2(42, 144), "SEARCH AREA %02d  ·  %s" % [manager.level_number, _level_title()], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, MUTED)
-	draw_string(ThemeDB.fallback_font, Vector2(1093, 146), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, MUTED)
-	draw_line(Vector2(1098, 173), Vector2(1098, 152), MUTED, 1.0, true)
-	draw_line(Vector2(1098, 152), Vector2(1093, 160), MUTED, 1.0, true)
-	draw_line(Vector2(1098, 152), Vector2(1103, 160), MUTED, 1.0, true)
+	# The water outside the search area cannot be reached: it is dimmed, with a faint line at the edge,
+	# so the boundary reads as the chart's edge rather than an invisible wall.
+	var outside := Color(GameArt.BACKGROUND_COLOR, 0.38)
+	draw_rect(Rect2(0, 0, 1152, SEA_RECT.position.y), outside)
+	draw_rect(Rect2(0, SEA_RECT.end.y, 1152, 648 - SEA_RECT.end.y), outside)
+	draw_rect(Rect2(0, SEA_RECT.position.y, SEA_RECT.position.x, SEA_RECT.size.y), outside)
+	draw_rect(Rect2(SEA_RECT.end.x, SEA_RECT.position.y, 1152 - SEA_RECT.end.x, SEA_RECT.size.y), outside)
+	draw_rect(SEA_RECT, Color(1, 1, 1, 0.10), false, 1.0)
 
 
 func _build_hud() -> void:
@@ -275,17 +318,25 @@ func _build_hud() -> void:
 	_hud.name = "HUD"
 	_hud.layer = 20
 	add_child(_hud)
-	var top := _panel_at(Rect2(16, 12, 1120, 94), PANEL)
+	# Header.png: one translucent bar across the top of the ocean.
+	var top := _panel_at(GameArt.HEADER_RECT, PANEL)
 	top.name = "TopBar"
+	top.add_theme_stylebox_override("panel", GameArt.header_style())
 	_hud.add_child(top)
-	var title := _label("ONE LAST LIGHT", 16, MUTED)
-	title.position = Vector2(16, 6)
+	var title := _label("ONE LAST LIGHT", 12, MUTED)
+	title.position = Vector2(292, 19)
 	top.add_child(title)
+	_title_label = title
+	_engine_label = _label("ENGINE 75%", 13, Color("ff9a5c"))
+	_engine_label.name = "EngineStatus"
+	_engine_label.position = Vector2(292, 18)
+	_engine_label.visible = false
+	top.add_child(_engine_label)
 	_round_label = _label("LEVEL 1", 14, TEXT)
 	_round_label.name = "LevelLabel"
-	_round_label.position = Vector2(990, 7)
-	_round_label.size = Vector2(110, 18)
-	_round_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_round_label.position = Vector2(780, 17)
+	_round_label.size = Vector2(120, 20)
+	_round_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(_round_label)
 	_seats = SeatDisplay.new()
 	_seats.name = "Seats"
@@ -295,6 +346,7 @@ func _build_hud() -> void:
 	_hearts_row.name = "LifeHearts"
 	_hearts_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hearts_row.position = HEARTS_POS
+	_hearts_row.draw.connect(_draw_heart_slots)
 	top.add_child(_hearts_row)
 	_progress = RescueProgress.new()
 	_progress.name = "Progress"
@@ -304,14 +356,17 @@ func _build_hud() -> void:
 	_points_badge.name = "Points"
 	_points_badge.position = POINTS_POS
 	top.add_child(_points_badge)
-	var bottom := _panel_at(Rect2(16, 580, 1120, 56), PANEL)
+	# The controls hint and the notice line, in a bar styled like the header.
+	var bottom := _panel_at(Rect2(GameArt.HEADER_RECT.position.x, 582, GameArt.HEADER_RECT.size.x, 55), PANEL)
+	bottom.name = "BottomBar"
+	bottom.add_theme_stylebox_override("panel", GameArt.header_style())
 	_hud.add_child(bottom)
 	_context = _label("", 15, TEXT)
-	_context.position = Vector2(16, 6)
+	_context.position = Vector2(16, 5)
 	_context.size.x = 1080
 	bottom.add_child(_context)
 	_notice = _label("", 12, Color.WHITE)
-	_notice.position = Vector2(16, 31)
+	_notice.position = Vector2(16, 30)
 	_notice.size.x = 1080
 	bottom.add_child(_notice)
 
@@ -332,10 +387,19 @@ func _rebuild_hearts() -> void:
 		heart.position = Vector2(index * HEART_PITCH, 0)
 		_hearts_row.add_child(heart)
 		_hearts.append(heart)
+	_hearts_row.queue_redraw()
 
 
+## Empty-Heart.png in every heart's slot: a lost life leaves its empty heart behind.
+func _draw_heart_slots() -> void:
+	for heart in _hearts:
+		if is_instance_valid(heart):
+			GameArt.draw_fitted(_hearts_row, GameArt.HEART_EMPTY, Rect2(heart.position, heart.size).grow(-1.0))
+
+
+## Hearts still showing: the level's lives less drowned survivors and boats lost to whirlpools.
 func lives_left() -> int:
-	return maxi(_hearts.size() - manager.lost_count, 0)
+	return mini(manager.lives_left(), _hearts.size())
 
 
 func _level_title() -> String:
@@ -343,6 +407,7 @@ func _level_title() -> String:
 
 
 func _on_level_loaded(_level: LevelDefinition) -> void:
+	harbor.set_level_number(manager.level_number)
 	_rebuild_hearts()
 	_refresh_hud()
 	queue_redraw()
@@ -367,6 +432,13 @@ func _refresh_hud() -> void:
 	if hover != "":
 		_context.text = hover
 	_round_label.text = "LEVEL %d" % manager.level_number
+	var damaged := boat.engine_damaged and (manager.round_active or manager.sinking)
+	_engine_label.visible = damaged
+	_title_label.visible = not damaged
+	if damaged:
+		_engine_label.text = "ENGINE %d%%" % roundi(boat.damage_speed_multiplier * 100.0)
+		# A slow, soft pulse (no movement), so the header reads as a warning without flashing.
+		_engine_label.modulate.a = 0.7 + 0.3 * absf(sin(Time.get_ticks_msec() / 450.0))
 	if _boost_button != null:
 		_boost_button.visible = manager.boost_armed and (manager.round_active or _intro_active)
 
@@ -548,8 +620,10 @@ func _show_level_map() -> void:
 	_leave_level()
 	manager.return_to_map()
 	_open_menu(SHOP_WIDTH)
+	(_menu_box.get_parent() as MarginContainer).add_theme_constant_override("margin_top", 40)
+	(_menu_box.get_parent() as MarginContainer).add_theme_constant_override("margin_bottom", 40)
 	_menu_box.add_theme_constant_override("separation", 8)
-	var heading := _add_menu_label("ONE LAST LIGHT", 28, GOLD)
+	var heading := _add_menu_label("ONE LAST LIGHT", 28, GameArt.LIGHT)
 	heading.name = "MapHeading"
 	var total := manager.economy.total_stars()
 	var header := HBoxContainer.new()
@@ -564,15 +638,16 @@ func _show_level_map() -> void:
 	# The shop is reachable from the map once it has opened (after the first win of Level 2).
 	var shop := _button("SHOP" if manager.shop_unlocked() else "SHOP  ·  OPENS AFTER LEVEL 2", _show_shop.bind(true))
 	shop.name = "MapShopButton"
-	shop.custom_minimum_size = Vector2(120 if manager.shop_unlocked() else 250, 34)
+	shop.custom_minimum_size = Vector2(116 if manager.shop_unlocked() else 250, 26)
 	shop.add_theme_font_size_override("font_size", 13)
 	shop.disabled = not manager.can_shop()
 	header.add_child(shop)
 	var grid := GridContainer.new()
 	grid.name = "LevelGrid"
 	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.add_theme_constant_override("h_separation", 11)
+	grid.add_theme_constant_override("v_separation", 11)
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_menu_box.add_child(grid)
 	var next := manager.highest_unlocked()
 	var focus: Button = null
@@ -592,18 +667,16 @@ func _level_card(level: LevelDefinition, next: int) -> PanelContainer:
 	var best: int = manager.economy.best_stars.get(number, 0)
 	var card := PanelContainer.new()
 	card.name = "LevelCard_%d" % number
-	card.custom_minimum_size = Vector2(162, 0)
+	# Levels-page.png: a 251 x 271 card at 0.6, stars in the middle, a pill button at the bottom.
+	card.custom_minimum_size = Vector2(151, 163)
 	var state := "locked" if not open else ("next" if number == next and best == 0 else ("done" if best > 0 else "open"))
 	card.set_meta("state", state)
-	var border := Color("2d4655")
+	var style := GameArt.card_style()
 	if state == "next":
-		border = GOLD
-	elif state == "done":
-		border = TEAL
-	var style := _style(Color("1c3d49") if open else Color("142a33"), border, 8)
-	style.set_border_width_all(2 if state == "next" else 1)
+		style.border_color = GameArt.STAR_YELLOW
+		style.set_border_width_all(2)
 	card.add_theme_stylebox_override("panel", style)
-	card.modulate = Color.WHITE if open else Color(0.6, 0.62, 0.64, 0.85)
+	card.modulate = Color.WHITE if open else Color(0.62, 0.62, 0.62, 0.85)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 8)
@@ -612,13 +685,13 @@ func _level_card(level: LevelDefinition, next: int) -> PanelContainer:
 	box.add_theme_constant_override("separation", 4)
 	margin.add_child(box)
 	var tag_text := "NEXT" if state == "next" else ("FINALE" if level.finale else "LEVEL %d" % number)
-	var tag := _label(tag_text, 12, GOLD if state == "next" or level.finale else MUTED)
+	var tag := _label(tag_text, 11, GameArt.STAR_YELLOW if state == "next" or level.finale else MUTED)
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(tag)
-	var number_label := _label(str(number), 24, TEXT if open else MUTED)
+	var number_label := _label(str(number), 24, GameArt.LIGHT if open else MUTED)
 	number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(number_label)
-	var title := _label(level.title, 13, TEXT if open else MUTED)
+	var title := _label(level.title, 12, GameArt.LIGHT if open else MUTED)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var row := StarRow.new()
@@ -627,20 +700,24 @@ func _level_card(level: LevelDefinition, next: int) -> PanelContainer:
 	row.previous_best = best
 	row.star_size = 10.0
 	row.spacing = 24.0
-	row.custom_minimum_size = Vector2(100, 22)
+	row.custom_minimum_size = Vector2(100, 20)
 	box.add_child(row)
-	var info := _label("", 11, MUTED)
+	var info := _label("", 10, MUTED)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var shown := level.survivor_count() - level.last_signal_count() # The last signal stays a surprise.
 	info.text = "%d survivors · %d %s" % [shown, level.lives(), "life" if level.lives() == 1 else "lives"] if open else "Win Level %d first" % (number - 1)
 	box.add_child(info)
 	var button := _button("PLAY" if open and best == 0 else ("REPLAY" if open else "LOCKED"), _select_level.bind(number))
 	button.name = "PlayButton_%d" % number
-	button.custom_minimum_size.y = 32
+	button.custom_minimum_size = Vector2(115, 25)
+	button.add_theme_font_size_override("font_size", 12)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.size_flags_vertical = Control.SIZE_SHRINK_END | Control.SIZE_EXPAND
 	button.disabled = not open
 	if state == "next":
 		_emphasize_button(button)
-		button.custom_minimum_size.y = 36
+		button.custom_minimum_size.y = 27
+		button.add_theme_font_size_override("font_size", 13)
 	box.add_child(button)
 	return card
 
@@ -703,13 +780,17 @@ func _stars_text(count: int) -> String:
 
 func _show_level_complete() -> void:
 	var level := manager.level
-	_open_menu()
-	var heading := _add_menu_label("LEVEL %d COMPLETE" % level.level_number, 14, TEAL)
+	_open_menu(RESULTS_WIDTH)
+	var heading := _add_menu_label("LEVEL %d COMPLETE" % level.level_number, 14, GameArt.LIGHT)
 	heading.name = "ResultHeading"
+	# Level-Complete-page.png: three big stars (Big-Star / Big-Empty-Star) across the middle.
 	var row := StarRow.new()
 	row.name = "StarRow"
 	row.stars = manager.level_stars
 	row.previous_best = manager.level_stars if manager.level_points == 0 else _previous_best_stars()
+	row.star_size = 43.0
+	row.spacing = 89.0
+	row.custom_minimum_size = Vector2(270, 90)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_menu_box.add_child(row)
 	# The points earned and the new balance read as one pair under the stars.
@@ -730,24 +811,25 @@ func _show_level_complete() -> void:
 	_add_next_teaser()
 	_menu_box.add_child(HSeparator.new())
 	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 12)
+	buttons.add_theme_constant_override("separation", 11)
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	_menu_box.add_child(buttons)
 	# Levels 1 and 2 teach the basics: the shop is shown, but opens with the first win of Level 2.
 	var shop := _button("SHOP" if manager.shop_unlocked() else "SHOP  ·  OPENS AFTER LEVEL 2", _show_shop)
 	shop.name = "ShopButton"
-	shop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop.disabled = not manager.can_shop()
 	if manager.shop_just_opened:
 		_emphasize_button(shop)
 	buttons.add_child(shop)
 	var map := _button("LEVELS", _show_level_map)
 	map.name = "LevelsButton"
-	map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(map)
 	_continue_button = _button("CONTINUE TO LEVEL %d" % (level.level_number + 1), _continue_campaign)
 	_continue_button.name = "ContinueButton"
-	_continue_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(_continue_button)
+	for button: Button in [shop, map, _continue_button]:
+		button.custom_minimum_size = RESULT_BUTTON # Wider only if the label needs it.
+		button.add_theme_font_size_override("font_size", 13)
 	_refresh_shop_ui()
 	if manager.shop_just_opened:
 		shop.grab_focus()
@@ -766,7 +848,7 @@ func _previous_best_stars() -> int:
 func _unlock_panel() -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.name = "UnlockPanel"
-	var style := _style(Color(0.10, 0.20, 0.22, 0.96), GOLD, 10)
+	var style := _style(GameArt.CARD_FILL, GOLD, GameArt.CARD_RADIUS)
 	style.set_border_width_all(2)
 	panel.add_theme_stylebox_override("panel", style)
 	var margin := MarginContainer.new()
@@ -1145,8 +1227,8 @@ func _shop_tour_tip(text: String, note: String, action: String, callback: Callab
 	skip.add_theme_color_override("font_color", MUTED)
 	skip.add_theme_color_override("font_hover_color", TEXT)
 	skip.add_theme_stylebox_override("normal", _style(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6))
-	skip.add_theme_stylebox_override("hover", _style(Color(1, 1, 1, 0.06), Color("43717a"), 6))
-	skip.add_theme_stylebox_override("pressed", _style(Color(1, 1, 1, 0.03), Color("43717a"), 6))
+	skip.add_theme_stylebox_override("hover", _style(Color(1, 1, 1, 0.06), GameArt.BUTTON_BORDER, GameArt.BUTTON_RADIUS))
+	skip.add_theme_stylebox_override("pressed", _style(Color(1, 1, 1, 0.03), GameArt.BUTTON_BORDER, GameArt.BUTTON_RADIUS))
 	row.add_child(skip)
 	var step := _label("%d / 2" % number, 12, MUTED)
 	step.name = "ShopTourStep"
@@ -1232,19 +1314,25 @@ func _refresh_shop_ui() -> void:
 			status.text = "NEW  ·  " + status.text
 		button.disabled = not active
 		card.set_meta("state", "owned" if done else ("used" if reason == "used" else ("active" if active else "grey")))
-		card.add_theme_stylebox_override("panel", _style(Color("1c3d49") if active else Color("142a33"),
-			TEAL if done else (GOLD if active else Color("2d4655")), 8))
-		card.modulate = Color.WHITE if active or done else Color(0.6, 0.62, 0.64, 0.85)
+		var card_style := GameArt.card_style()
+		if done:
+			card_style.border_color = GameArt.PERSON_GREEN.lightened(0.35)
+		elif active:
+			card_style.border_color = GameArt.STAR_YELLOW
+		card.add_theme_stylebox_override("panel", card_style)
+		card.modulate = Color.WHITE if active or done else Color(0.62, 0.62, 0.62, 0.85)
 		(widgets["icon"] as ShopIcon).active = active or done
 
 
 func _show_failure() -> void:
-	_open_menu()
+	_open_menu(RESULTS_WIDTH)
 	var heading := _add_menu_label("GAME LOST  ·  LEVEL %d" % manager.level_number, 14, Color("fa958a"))
 	heading.name = "ResultHeading"
 	var reason := ""
 	if manager.result == RescueGameManager.Result.TIME_RAN_OUT:
 		reason = "Time ran out"
+	elif manager.result == RescueGameManager.Result.BOAT_SUNK:
+		reason = "Your boat sank in a whirlpool"
 	else:
 		if manager.lost_ids.size() > 1:
 			reason = "%s survivors drowned" % NUMBER_WORDS[mini(manager.lost_ids.size(), NUMBER_WORDS.size() - 1)].capitalize()
@@ -1254,11 +1342,18 @@ func _show_failure() -> void:
 			reason = "A survivor was lost"
 	var why := _add_menu_label(reason, 28, Color("fa958a"))
 	why.name = "FailureReason"
-	if manager.result == RescueGameManager.Result.SURVIVOR_LOST:
-		var lives := manager.level.lives()
-		var rule := _add_menu_label("Level %d has %d %s: %s ends the level. Stars are only earned for a won level." % [
+	var lives := manager.level.lives()
+	var rule_text := ""
+	if manager.result == RescueGameManager.Result.BOAT_SUNK or (manager.result == RescueGameManager.Result.SURVIVOR_LOST and manager.accidents > 0):
+		# A boat lost to a whirlpool costs a life too, so the plain "N drowned survivors" rule would not add up.
+		rule_text = "Level %d has %d %s: each drowned survivor or sunken boat costs one. Stars are only earned for a won level." % [
+			manager.level_number, lives, "life" if lives == 1 else "lives"]
+	elif manager.result == RescueGameManager.Result.SURVIVOR_LOST:
+		rule_text = "Level %d has %d %s: %s ends the level. Stars are only earned for a won level." % [
 			manager.level_number, lives, "life" if lives == 1 else "lives",
-			"one drowned survivor" if lives == 1 else "%s drowned survivors" % NUMBER_WORDS[mini(lives, NUMBER_WORDS.size() - 1)].to_lower()], 14, MUTED)
+			"one drowned survivor" if lives == 1 else "%s drowned survivors" % NUMBER_WORDS[mini(lives, NUMBER_WORDS.size() - 1)].to_lower()]
+	if rule_text != "":
+		var rule := _add_menu_label(rule_text, 14, MUTED)
 		rule.name = "LivesRule"
 		rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_add_menu_label("%d of %d delivered   ·   %d lost   ·   %d still in the water   ·   %d aboard" % [manager.delivered_count, manager.revealed_total(), manager.lost_count, manager.active_count(), manager.aboard_count()], 16, TEXT)
@@ -1424,14 +1519,15 @@ func _toggle_pause() -> void:
 ## stay inactive. One elapsed-time value drives the number, the boat and the overlay, so the
 ## sequence takes three seconds at any frame rate. Gameplay is switched on exactly once, in
 ## _finish_intro, after the boat has reached its berth.
-func _begin_level_intro() -> void:
+func _begin_level_intro(after_accident: bool = false) -> void:
 	if _intro_active:
 		return
 	_clear_menu()
 	_cue.stop()
 	_reset_late_arrival()
 	_reset_feedback()
-	manager.prepare_round()
+	manager.prepare_round(after_accident)
+	_restarted_after_accident = after_accident
 	_intro_elapsed = 0.0
 	_go_remaining = 0.0
 	_intro_active = true
@@ -1489,7 +1585,7 @@ func _build_tour_and_feedback() -> void:
 	_tour_layer.add_child(_tour)
 	_banner = _panel_at(Rect2(276, 122, 600, 44), PANEL)
 	_banner.name = "WarningBanner"
-	var border := _style(Color(0.08, 0.13, 0.18, 0.95), GOLD, 8)
+	var border := _style(OVERLAY, GOLD, 8)
 	border.set_border_width_all(2)
 	_banner.add_theme_stylebox_override("panel", border)
 	_banner.visible = false
@@ -1549,6 +1645,8 @@ func _reset_feedback() -> void:
 		_end_showcase(false)
 	_sighting_shown = false
 	_results_pending = false
+	_restart_pending = false
+	_hide_whirlpool_tip()
 	if _heart_freeze:
 		_heart_freeze = false
 		get_tree().paused = _paused
@@ -1557,7 +1655,7 @@ func _reset_feedback() -> void:
 
 
 func _on_survivor_lost(survivor: Survivor) -> void:
-	var game_over := manager.lost_count > manager.level.allowed_losses
+	var game_over := manager.lost_count + manager.accidents > manager.level.allowed_losses
 	var left := lives_left()
 	var caption := "Survivor %02d drowned" % survivor.survivor_id
 	if not game_over:
@@ -1574,6 +1672,11 @@ func _advance_heart_break(delta: float) -> void:
 
 
 func _on_heart_break_finished() -> void:
+	if _restart_pending:
+		# A whirlpool took the boat and a life is left: the level starts again from its countdown.
+		_restart_pending = false
+		_begin_level_intro(true)
+		return
 	if _heart_freeze:
 		_heart_freeze = false
 		get_tree().paused = _paused
@@ -1581,6 +1684,180 @@ func _on_heart_break_finished() -> void:
 	if _results_pending:
 		_results_pending = false
 		_show_results()
+
+
+## --- Whirlpools ---------------------------------------------------------------------------------
+## The boat reached an eye: the speech bubbles and hints go, the sinking plays in the world.
+func _on_boat_sinking(_whirlpool: Whirlpool) -> void:
+	_tour.clear()
+	_cue.stop()
+	_hide_whirlpool_tip()
+	_float_text("Pulled under!", Color("fa958a"))
+
+
+## The boat is under: one heart breaks. Then either the level starts again with the lives left
+## (_on_heart_break_finished) or, with none left, the GAME LOST screen follows (round_ended).
+func _on_boat_sank(game_over: bool) -> void:
+	var left := lives_left()
+	var caption := "Your boat sank"
+	if not game_over:
+		caption += "  ·  %d %s left" % [left, "life" if left == 1 else "lives"]
+		_restart_pending = true
+	_heart_break.play(caption)
+
+
+## Level 3's first whirlpool: a short two-line tip beside it, gone after a reading time. It never
+## stops the game; it sits on the side of the whirlpool that keeps it clear of every survivor.
+func _show_whirlpool_tip() -> void:
+	_hide_whirlpool_tip()
+	var first: Whirlpool = manager.whirlpools[0]
+	_whirlpool_tip = PanelContainer.new()
+	_whirlpool_tip.name = "WhirlpoolTip"
+	_whirlpool_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var border := _style(OVERLAY, GOLD, 8)
+	border.set_border_width_all(2)
+	border.content_margin_left = 14
+	border.content_margin_right = 14
+	border.content_margin_top = 6
+	border.content_margin_bottom = 7
+	_whirlpool_tip.add_theme_stylebox_override("panel", border)
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 2)
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_whirlpool_tip.add_child(lines)
+	var title := _label(WHIRLPOOL_TIP_TITLE, 15, GOLD)
+	title.name = "WhirlpoolTipTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lines.add_child(title)
+	var note := _label(WHIRLPOOL_TIP_NOTE, 13, TEXT)
+	note.name = "WhirlpoolTipNote"
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lines.add_child(note)
+	_tour_layer.add_child(_whirlpool_tip)
+	_whirlpool_tip.reset_size()
+	var spot := _whirlpool_tip_spot(first.global_position, first.outer_radius(), _whirlpool_tip.get_combined_minimum_size())
+	_whirlpool_tip_time = reading_seconds(WHIRLPOOL_TIP_TITLE + " " + WHIRLPOOL_TIP_NOTE)
+	if spot == Vector2.INF:
+		# Nowhere on the chart is free of everything it must not cover (never seen in testing): wait
+		# and try again shortly, instead of covering a survivor or the island.
+		_whirlpool_tip.visible = false
+		_whirlpool_tip_deferred = true
+		whirlpool_tip_deferrals += 1
+		return
+	_whirlpool_tip.position = spot
+	_whirlpool_tip_deferred = false
+	_whirlpool_tip.visible = true
+
+
+## Where the Level 3 tip goes. Its whole painted panel (border included) must cover none of:
+## any survivor's painted area (whirlpool_tip_blocked: swimmer, AIR bar and text, red ring, oxygen
+## pulse; found or not yet, since one may be found while the tip is up), the whirlpool's eye, the
+## island and tower art and the lighthouse label, the harbor (ring, dock, sign), the HUD panels that
+## are up and the strip where the gold banner appears, and it stays on the chart. Of the free spots
+## the one nearest the whirlpool wins: first the twelve beside it (below, above, right, left, the
+## diagonals, below and above slid sideways), then a scan of the whole chart; rocks are covered
+## only if no free spot avoids them. Vector2.INF if nothing is free (the tip then waits).
+func _whirlpool_tip_spot(centre: Vector2, radius: float, size: Vector2) -> Vector2:
+	var chart := whirlpool_tip_chart()
+	var gap := 8.0
+	var near := radius * 0.7
+	var spots := [
+		Vector2(centre.x - size.x * 0.5, centre.y + radius + gap),
+		Vector2(centre.x - size.x * 0.5, centre.y - radius - gap - size.y),
+		Vector2(centre.x + radius + gap, centre.y - size.y * 0.5),
+		Vector2(centre.x - radius - gap - size.x, centre.y - size.y * 0.5),
+		Vector2(centre.x + near, centre.y + near),
+		Vector2(centre.x - near - size.x, centre.y + near),
+		Vector2(centre.x + near, centre.y - near - size.y),
+		Vector2(centre.x - near - size.x, centre.y - near - size.y),
+	]
+	for shift in [-0.4, 0.4]: # Below and above again, slid sideways by 40% of the tip's width.
+		spots.append(Vector2(centre.x - size.x * (0.5 + shift), centre.y + radius + gap))
+		spots.append(Vector2(centre.x - size.x * (0.5 + shift), centre.y - radius - gap - size.y))
+	var step := 8.0
+	var y := chart.position.y
+	while y <= chart.end.y - size.y:
+		var x := chart.position.x
+		while x <= chart.end.x - size.x:
+			spots.append(Vector2(x, y))
+			x += step
+		y += step
+	var blocked := whirlpool_tip_blocked(centre, radius)
+	var rocks: Array[Rect2] = []
+	for rock in manager.active_rocks():
+		rocks.append(rock.art_rect())
+	var best := Vector2.INF
+	var best_score := INF
+	for index in range(spots.size()):
+		var spot: Vector2 = spots[index]
+		var clamped := Vector2(clampf(spot.x, chart.position.x, chart.end.x - size.x), clampf(spot.y, chart.position.y, chart.end.y - size.y))
+		var rect := Rect2(clamped, size)
+		var free := true
+		for area in blocked:
+			if rect.intersects(area):
+				free = false
+				break
+		if not free:
+			continue
+		var rock_cover := 0.0
+		for area in rocks:
+			rock_cover += rect.intersection(area).get_area()
+		# Nearest the whirlpool, the twelve spots beside it first; a covered rock costs a lot.
+		var score := rect.get_center().distance_to(centre) + (0.0 if index < 12 else 400.0) + rock_cover
+		if score < best_score:
+			best_score = score
+			best = clamped
+	return best
+
+
+## Where the Level 3 tip may go: the chart, below the strip where the gold banner appears.
+func whirlpool_tip_chart() -> Rect2:
+	return Rect2(SEA_RECT.position + Vector2(6, 66), SEA_RECT.size - Vector2(12, 72))
+
+
+## Everything the Level 3 tip must leave uncovered (see _whirlpool_tip_spot).
+func whirlpool_tip_blocked(centre: Vector2, radius: float) -> Array[Rect2]:
+	var blocked: Array[Rect2] = [Rect2(centre - Vector2(radius, radius) * 0.45, Vector2(radius, radius) * 0.9),
+		lighthouse.label_rect().grow(6.0), lighthouse.art_rect().grow(4.0),
+		Rect2(harbor.global_position - Vector2(80, 80), Vector2(200, 160)), harbor.sign_rect().grow(4.0),
+		_banner.get_global_rect().grow(4.0)]
+	for panel: Control in [_callout, _title_card, _showcase_panel, _boost_button]:
+		if panel != null and panel.visible:
+			blocked.append(panel.get_global_rect())
+	for person in manager.survivors:
+		if person.state == Survivor.State.ACTIVE or person.state == Survivor.State.DORMANT:
+			blocked.append(person.painted_rect())
+	return blocked
+
+
+func _advance_whirlpool_tip(delta: float) -> void:
+	if _whirlpool_tip == null:
+		return
+	if _whirlpool_tip_deferred:
+		_whirlpool_tip_retry -= delta
+		if _whirlpool_tip_retry <= 0.0 and manager.round_active:
+			_whirlpool_tip_retry = 0.5
+			var first: Whirlpool = manager.whirlpools[0]
+			var spot := _whirlpool_tip_spot(first.global_position, first.outer_radius(), _whirlpool_tip.size)
+			if spot != Vector2.INF:
+				_whirlpool_tip.position = spot
+				_whirlpool_tip.visible = true
+				_whirlpool_tip_deferred = false
+		return
+	if not _paused and not _heart_freeze and not _showcase_active:
+		_whirlpool_tip_time = maxf(_whirlpool_tip_time - delta, 0.0)
+	_whirlpool_tip.modulate.a = clampf(_whirlpool_tip_time / BANNER_FADE_SECONDS, 0.0, 1.0)
+	if _whirlpool_tip_time <= 0.0:
+		_hide_whirlpool_tip()
+
+
+func _hide_whirlpool_tip() -> void:
+	if _whirlpool_tip != null and is_instance_valid(_whirlpool_tip):
+		_tour_layer.remove_child(_whirlpool_tip)
+		_whirlpool_tip.queue_free()
+	_whirlpool_tip = null
+	_whirlpool_tip_time = 0.0
+	_whirlpool_tip_deferred = false
 
 
 func _on_survivor_spotted(_survivor: Survivor) -> void:
@@ -1655,9 +1932,9 @@ func _hud_rects() -> Array[Rect2]:
 
 ## --- Progress callout (Level 1) ------------------------------------------------------------
 func _build_callout() -> void:
-	_callout = _panel_at(Rect2(366, 112, 420, 62), PANEL)
+	_callout = _panel_at(Rect2(366, 74, 420, 62), PANEL) # Right under the header's rescue bar.
 	_callout.name = "ProgressCallout"
-	var border := _style(Color(0.08, 0.13, 0.18, 0.96), GOLD, 8)
+	var border := _style(OVERLAY, GOLD, 8)
 	border.set_border_width_all(2)
 	_callout.add_theme_stylebox_override("panel", border)
 	_callout.visible = false
@@ -1702,7 +1979,14 @@ func _advance_callout(delta: float) -> void:
 
 ## --- Short speech bubbles over the boat -------------------------------------------------------
 func _on_survivor_boarded(_survivor: Survivor) -> void:
-	_float_text("Got you!", Color("6fe39a"))
+	if manager.engine_repaired_by_pickup:
+		_float_text("Got you! ENGINE RESTORED!", Color("6fe39a"))
+	else:
+		_float_text("Got you!", Color("6fe39a"))
+
+
+func _on_engine_damaged() -> void:
+	_float_text("ENGINE DAMAGED!", Color("ff9a5c"))
 
 
 func _on_survivors_delivered(count: int) -> void:
@@ -1775,7 +2059,7 @@ func _advance_boost_button(delta: float) -> void:
 func _build_showcase() -> void:
 	_showcase_panel = _panel_at(Rect2(316, 452, 520, 96), PANEL)
 	_showcase_panel.name = "UpgradeShowcase"
-	var border := _style(Color(0.06, 0.13, 0.18, 0.96), GOLD, 10)
+	var border := _style(OVERLAY, GOLD, 10)
 	border.set_border_width_all(2)
 	_showcase_panel.add_theme_stylebox_override("panel", border)
 	_showcase_panel.visible = false
@@ -1796,6 +2080,14 @@ func _build_showcase() -> void:
 
 ## The boat has its controls: show what was bought since the last level (once), then the tour.
 func _on_boat_ready() -> void:
+	# Level 3's whirlpool tip comes once the boat can move, when it is about to matter.
+	if manager.level.whirlpool_intro and not manager.whirlpools.is_empty() and not _restarted_after_accident and manager.round_active:
+		_show_whirlpool_tip()
+	elif _restarted_after_accident and not manager.whirlpools.is_empty():
+		# After a sinking: a one-line reminder once the boat is back, after the boat's own start line
+		# (deferred), so it is the one left on the status line.
+		var left := lives_left()
+		_on_notification.call_deferred("Steer away from the whirlpools before you reach the dark center  ·  %d %s left." % [left, "life" if left == 1 else "lives"], "warning")
 	_showcase_queue.assign(manager.economy.unshown)
 	manager.economy.unshown.clear()
 	if _showcase_queue.is_empty():
@@ -2047,13 +2339,25 @@ func _redraw_sea_if_needed() -> void:
 		target = lerpf(_finale_from, 0.0, smoothstep(0.0, 3.0, _finale_time))
 	if absf(target - _drawn_darkness) > 0.002:
 		_drawn_darkness = target
+		_shade_world_for_night()
 		queue_redraw()
+
+
+## The illustrated rocks, harbor and island darken with the sea at night (the beam does not), so the
+## light still stands out and the chart reads as one picture.
+func _shade_world_for_night() -> void:
+	var shade := Color.WHITE.lerp(NIGHT_OBJECTS, _drawn_darkness * NIGHT_TINT)
+	$World/Rocks.modulate = shade
+	harbor.modulate = Color.WHITE.lerp(shade, 0.6)
+	lighthouse.art_tint = shade
+	# Whirlpools darken less than the rocks: they must stay readable without the beam.
+	manager.whirlpool_root.modulate = Color.WHITE.lerp(shade, 0.45)
 
 
 func _build_title_card() -> void:
 	_title_card = _panel_at(Rect2(256, 468, 640, 84), PANEL)
 	_title_card.name = "LevelTitleCard"
-	var border := _style(Color(0.04, 0.09, 0.13, 0.9), GOLD, 10)
+	var border := _style(Color(OVERLAY, 0.9), GOLD, 10)
 	border.set_border_width_all(2)
 	_title_card.add_theme_stylebox_override("panel", border)
 	_title_card.visible = false
@@ -2253,8 +2557,10 @@ func _open_menu(width: float = MENU_WIDTH) -> void:
 	_menu.name = "RoundMenu"
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hud.add_child(_menu)
+	_menu.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# The menu designs dim the game with a dark shade and float a grey panel over it.
 	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.05, 0.09, 0.88)
+	shade.color = GameArt.SHADE
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(shade)
 	var center := CenterContainer.new()
@@ -2262,7 +2568,7 @@ func _open_menu(width: float = MENU_WIDTH) -> void:
 	_menu.add_child(center)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.x = width
-	panel.add_theme_stylebox_override("panel", _style(PANEL, Color("41616b"), 12))
+	panel.add_theme_stylebox_override("panel", GameArt.panel_style())
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right"]:
@@ -2311,13 +2617,18 @@ func _button(content: String, callback: Callable) -> Button:
 	button.text = content
 	button.custom_minimum_size.y = 44
 	button.add_theme_font_size_override("font_size", 15)
-	button.add_theme_color_override("font_color", TEXT)
-	button.add_theme_color_override("font_disabled_color", Color("75838a"))
-	button.add_theme_stylebox_override("normal", _style(Color("254a54"), Color("43717a"), 6))
-	button.add_theme_stylebox_override("hover", _style(Color("32606a"), TEAL, 6))
-	button.add_theme_stylebox_override("pressed", _style(Color("1b3944"), TEAL, 6))
-	button.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), GOLD, 6))
-	button.add_theme_stylebox_override("disabled", _style(Color("1b303c"), Color("304650"), 6))
+	button.add_theme_color_override("font_color", GameArt.LIGHT)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_focus_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(GameArt.LIGHT, 0.4))
+	# Botton-Template.png: a dark pill with a thin light-grey rim.
+	button.add_theme_stylebox_override("normal", _style(GameArt.BUTTON_FILL, GameArt.BUTTON_BORDER, GameArt.BUTTON_RADIUS))
+	button.add_theme_stylebox_override("hover", _style(GameArt.BUTTON_FILL.lightened(0.12), GameArt.LIGHT, GameArt.BUTTON_RADIUS))
+	button.add_theme_stylebox_override("pressed", _style(GameArt.BUTTON_FILL.darkened(0.25), GameArt.LIGHT, GameArt.BUTTON_RADIUS))
+	var focus := _style(Color(0, 0, 0, 0), GameArt.STAR_YELLOW, GameArt.BUTTON_RADIUS)
+	focus.set_border_width_all(2)
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_stylebox_override("disabled", _style(Color(GameArt.BUTTON_FILL, 0.6), Color(GameArt.BUTTON_BORDER, 0.35), GameArt.BUTTON_RADIUS))
 	button.pressed.connect(callback)
 	return button
 
@@ -2338,17 +2649,19 @@ func _add_button_arrow(button: Button, points_right: bool) -> void:
 		button.add_theme_color_override("icon_%s_color" % state, TEXT)
 
 
-## Gold-ringed call to action; used only for Launch Rescue.
+## The call to action (Launch Rescue, the next level, the newly opened shop): the design's pill,
+## filled with the star yellow.
 func _emphasize_button(button: Button) -> void:
 	button.custom_minimum_size.y = 50
 	button.add_theme_font_size_override("font_size", 17)
-	button.add_theme_color_override("font_color", Color.WHITE)
+	for state in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(state, Color8(28, 27, 19))
 	for state in ["normal", "hover", "pressed"]:
-		var fill := Color("2c6a63") if state == "normal" else (Color("39877d") if state == "hover" else Color("21514c"))
-		var style := _style(fill, GOLD, 6)
-		style.set_border_width_all(2)
+		var fill := GameArt.STAR_YELLOW if state == "normal" else (GameArt.STAR_YELLOW.lightened(0.18) if state == "hover" else GameArt.STAR_YELLOW.darkened(0.15))
+		var style := _style(fill, GameArt.LIGHT if state == "hover" else GameArt.STAR_YELLOW.lightened(0.3), GameArt.BUTTON_RADIUS)
+		style.set_border_width_all(2 if state == "hover" else 1)
 		button.add_theme_stylebox_override(state, style)
-	var focus := _style(Color(0, 0, 0, 0), Color.WHITE, 6)
+	var focus := _style(Color(0, 0, 0, 0), Color.WHITE, GameArt.BUTTON_RADIUS)
 	focus.set_border_width_all(2)
 	button.add_theme_stylebox_override("focus", focus)
 
@@ -2358,7 +2671,7 @@ func _panel_at(rect: Rect2, color: Color) -> Panel:
 	panel.position = rect.position
 	panel.size = rect.size
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", _style(color, Color("2d4655"), 8))
+	panel.add_theme_stylebox_override("panel", _style(color, GameArt.PANEL_BORDER, GameArt.PANEL_RADIUS))
 	return panel
 
 
@@ -2368,14 +2681,13 @@ func _style(background: Color, border: Color, radius: int) -> StyleBoxFlat:
 	style.border_color = border
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(radius)
+	style.anti_aliasing = true
 	return style
 
 
-## Small tutorial pictograms drawn from primitives, so no image assets are needed.
+## Tutorial pictograms from the design: the drowning person (the mission), the lighthouse and its
+## beam, the boat at the harbor ring, and the star.
 class TutorialIcon extends Control:
-	const GOLD_TONE := Color("ffda92")
-	const TEAL_TONE := Color("7fe0cc")
-	const HULL_TONE := Color("e4ece8")
 	var kind: int = 0
 
 	func _init(icon_kind: int) -> void:
@@ -2386,25 +2698,13 @@ class TutorialIcon extends Control:
 	func _draw() -> void:
 		var c := Vector2(28, 28)
 		match kind:
-			0: # Lifebuoy: the mission is to bring everyone back.
-				for quarter in range(4):
-					var start := quarter * PI * 0.5 + 0.2
-					draw_arc(c, 19.0, start, start + PI * 0.5 - 0.4, 12, GOLD_TONE if quarter % 2 == 0 else TEAL_TONE, 7.0, true)
-				draw_arc(c, 11.0, 0.0, TAU, 32, Color("2d4655"), 1.5, true)
-			1: # Lighthouse beam sweeping across a survivor marker.
-				draw_colored_polygon(PackedVector2Array([Vector2(12, 28), Vector2(52, 10), Vector2(52, 46)]), Color(GOLD_TONE, 0.28))
-				draw_colored_polygon(PackedVector2Array([Vector2(5, 46), Vector2(19, 46), Vector2(16, 14), Vector2(8, 14)]), HULL_TONE)
-				draw_rect(Rect2(5, 6, 14, 8), GOLD_TONE)
-				draw_arc(Vector2(42, 28), 4.0, 0.0, TAU, 16, TEAL_TONE, 2.5, true)
-			2: # Main boat with its harbor ring.
-				draw_arc(c, 24.0, 0.0, TAU, 40, Color(TEAL_TONE, 0.45), 1.5, true)
-				draw_colored_polygon(PackedVector2Array([Vector2(10, 28), Vector2(46, 28), Vector2(39, 39), Vector2(17, 39)]), HULL_TONE)
-				draw_rect(Rect2(21, 19, 13, 9), TEAL_TONE)
-				draw_line(Vector2(28, 11), Vector2(28, 19), GOLD_TONE, 2.0, true)
-			3: # Upgrade: a star above a rising chevron.
-				var star := PackedVector2Array()
-				for point in range(10):
-					var radius := 17.0 if point % 2 == 0 else 7.5
-					star.append(Vector2(28, 22) + Vector2.from_angle(-PI * 0.5 + point * PI / 5.0) * radius)
-				draw_colored_polygon(star, GOLD_TONE)
-				draw_polyline(PackedVector2Array([Vector2(14, 52), Vector2(28, 42), Vector2(42, 52)]), TEAL_TONE, 3.0, true)
+			0: # The mission: someone in the water.
+				GameArt.draw_centered(self, GameArt.SURVIVOR, c, 50.0)
+			1: # The lighthouse and its beam.
+				draw_texture_rect(GameArt.BEAMS[1], Rect2(Vector2(22, 8), Vector2(34, 30)), false)
+				GameArt.draw_centered(self, GameArt.TOWER, Vector2(20, 26), 48.0)
+			2: # The boat in the harbor ring.
+				GameArt.draw_centered(self, GameArt.HARBOR_RING, c + Vector2(4, 0), 50.0)
+				GameArt.draw_centered(self, GameArt.BOATS[0], c, 16.0)
+			3: # Upgrades: a star.
+				GameArt.draw_centered(self, GameArt.STAR_BIG, c, 46.0)

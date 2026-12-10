@@ -38,3 +38,7 @@ show_mouse_cue = false
 boat_waits_for_mouse = true
 boat_delay_after_mouse = 3.0
 first_sighting_message = "Careful! If two people drown, the game is lost."
+whirlpool_count = 1
+whirlpool_fallback = PackedVector2Array(110, 345)
+whirlpool_strength = 0.75
+whirlpool_intro = true

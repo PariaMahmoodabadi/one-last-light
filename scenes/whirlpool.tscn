@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/whirlpool.gd" id="1_whirlpool"]
+
+[node name="Whirlpool" type="Node2D"]
+z_index = 1
+script = ExtResource("1_whirlpool")

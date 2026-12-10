@@ -5,8 +5,8 @@ extends Control
 
 signal finished
 
-const DIM := Color(0.02, 0.05, 0.09, 0.62)
-const FILL := Color("f0727a")
+const DIM := Color(0.03, 0.03, 0.035, 0.62)
+const FILL := Color8(247, 38, 63) # Heart.png's red.
 const OUTLINE := Color("ffd0d3")
 const CRACK := Color("0d1c29")
 const TEXT_COLOR := Color("ffd0d3")

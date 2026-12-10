@@ -1,14 +1,15 @@
 class_name RescueProgress
 extends Control
-## HUD progress for the level, readable for any number of survivors: one continuous bar.
-## Green from the left: delivered. Pale green after it: aboard. Red from the right: drowned.
-## Grey: still in the water. A tick marks the deliveries needed to win. "n/N" sits on the right.
+## HUD progress for the level, readable for any number of survivors: Header.png's person and
+## Picked-up-Bar.png, one continuous bar. Green from the left: delivered. Pale green after it: aboard.
+## Red from the right: drowned. Faint white: still in the water. A tick marks the deliveries needed
+## to win. "n/N" sits on the right.
 
-const BAR := Rect2(30, 13, 240, 14)
+const BAR := Rect2(19, 11, 179, 9)
 const SAVED := Color("6fe39a")
 const ABOARD := Color("6fe39a")
 const LOST := Color("e5545c")
-const EMPTY := Color("23404c")
+const EMPTY := Color(GameArt.LIGHT, 0.32)
 
 var total: int = 1
 var delivered: int = 0
@@ -20,7 +21,7 @@ var highlight: float = 0.0
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(330, 40)
+	custom_minimum_size = Vector2(250, 32)
 	size = custom_minimum_size
 
 
@@ -42,39 +43,38 @@ func lost_ratio() -> float:
 
 
 func _draw() -> void:
-	HudIcons.person(self, Vector2(13, 20), 22.0, SAVED if delivered == total else HudIcons.TEXT)
+	GameArt.draw_centered(self, GameArt.ICON_PERSON, Vector2(9, 16), 17.0, SAVED if delivered == total else Color.WHITE)
 	var bar := BAR
-	var back := StyleBoxFlat.new()
-	back.bg_color = EMPTY
-	back.set_corner_radius_all(7)
-	draw_style_box(back, bar)
 	var w := bar.size.x
-	var saved_w := w * saved_ratio()
-	var aboard_w := w * float(aboard) / total
-	var lost_w := w * lost_ratio()
+	var saved_w := saved_ratio()
+	var aboard_w := float(aboard) / total
+	var lost_w := lost_ratio()
+	_segment(bar, 0.0, 1.0, EMPTY)
 	if saved_w > 0.0:
-		_fill(Rect2(bar.position, Vector2(saved_w, bar.size.y)), SAVED, true, saved_w >= w - 0.5)
+		_segment(bar, 0.0, saved_w, SAVED)
 	if aboard_w > 0.0:
-		var aboard_rect := Rect2(bar.position + Vector2(saved_w, 0), Vector2(aboard_w, bar.size.y))
-		_fill(aboard_rect, Color(ABOARD, 0.35), saved_w <= 0.0, false)
-		draw_rect(aboard_rect.grow(-1.0), Color(ABOARD, 0.9), false, 1.0)
+		_segment(bar, saved_w, saved_w + aboard_w, Color(ABOARD, 0.45))
 	if lost_w > 0.0:
-		_fill(Rect2(bar.end - Vector2(lost_w, bar.size.y), Vector2(lost_w, bar.size.y)), LOST, lost_w >= w - 0.5, true)
+		_segment(bar, 1.0 - lost_w, 1.0, LOST)
 	# The win line: deliveries needed. With spare lives it sits before the end of the bar.
 	if required < total:
 		var x := bar.position.x + w * float(required) / total
 		draw_line(Vector2(x, bar.position.y - 4), Vector2(x, bar.end.y + 4), HudIcons.GOLD, 2.0, true)
-	draw_rect(bar, Color(1, 1, 1, 0.18), false, 1.0)
 	if highlight > 0.0:
 		draw_rect(bar.grow(5.0 + 3.0 * highlight), Color(HudIcons.GOLD, 0.8 * highlight), false, 2.0)
-	draw_string(ThemeDB.fallback_font, Vector2(bar.end.x + 10, 27), "%d/%d" % [delivered, total], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, HudIcons.TEXT)
+	draw_string(ThemeDB.fallback_font, Vector2(bar.end.x + 8, 21), "%d/%d" % [delivered, total], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, HudIcons.TEXT)
 
 
-func _fill(rect: Rect2, color: Color, round_left: bool, round_right: bool) -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.corner_radius_top_left = 7 if round_left else 0
-	style.corner_radius_bottom_left = 7 if round_left else 0
-	style.corner_radius_top_right = 7 if round_right else 0
-	style.corner_radius_bottom_right = 7 if round_right else 0
-	draw_style_box(style, rect)
+## The part of Picked-up-Bar.png between two shares of its length, tinted: the art's rounded ends
+## stay on the ends of the bar, so the coloured parts join into one pill.
+func _segment(bar: Rect2, from: float, to: float, color: Color) -> void:
+	var texture := GameArt.PROGRESS_BAR
+	var inner := GameArt.PROGRESS_BAR_INNER
+	var scale := bar.size / inner.size
+	var full := Rect2(bar.position - inner.position * scale, texture.get_size() * scale)
+	var left := 0.0 if from <= 0.0 else inner.position.x + inner.size.x * from
+	var right: float = texture.get_width() if to >= 1.0 else inner.position.x + inner.size.x * to
+	if right <= left:
+		return
+	var source := Rect2(left, 0, right - left, texture.get_height())
+	draw_texture_rect_region(texture, Rect2(full.position + Vector2(left * scale.x, 0), Vector2(source.size.x * scale.x, full.size.y)), source, color)

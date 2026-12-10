@@ -106,8 +106,8 @@ func alpha() -> float:
 func _draw() -> void:
 	var box := box_rect()
 	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(0.05, 0.11, 0.16, 0.84)
-	panel.border_color = Color("41616b")
+	panel.bg_color = Color(0.13, 0.13, 0.13, 0.84)
+	panel.border_color = GameArt.PANEL_BORDER
 	panel.set_border_width_all(1)
 	panel.set_corner_radius_all(10)
 	draw_style_box(panel, box)

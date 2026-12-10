@@ -42,6 +42,10 @@ const THINK_SECONDS := 3.5
 const PICKUP_SECONDS := 1.0
 const UNLOAD_SECONDS := 1.5
 const MIN_AIR_SHARE := 0.4
+## Seconds a rock hit costs the beginner besides the slower engine (stopping and turning away).
+const DAMAGE_STOP_SECONDS := 2.0
+## Real routes are a little longer under 8-way keyboard steering (as LevelPlanner.TURN_FACTOR).
+const TURN := 1.06
 ## Wreck groups (LevelDefinition.cluster_size): group centres stay this far apart and this far from
 ## the harbor, and a group's survivors drift within CLUSTER_RADIUS of its centre.
 const CLUSTER_GAP := 230.0
@@ -51,6 +55,12 @@ const CLUSTER_CENTRE_TRIES := 25
 
 var rng := RandomNumberGenerator.new()
 var _shapes: Array[CollisionShape2D] = []
+## The obstacles as plain geometry, read from _shapes (clearance() runs thousands of times per
+## layout): circles [centre, radius] and rectangles. Re-read whenever rocks move (RoutePlanner's
+## collider generation changes), so they always match the live colliders.
+var _circles: Array = []
+var _rects: Array[Rect2] = []
+var _seen_generation: int = -1
 
 
 func _init(world: Node) -> void:
@@ -103,11 +113,13 @@ func generate(budgets: Array, harbor: Vector2, lighthouse: Vector2, speed: float
 	for index in main_indices:
 		main_budgets.append(budgets[index])
 	var search: float = options.get("search", 0.0)
-	var air: Array = fit_air_urgent(best, main_budgets, harbor, speed, start_delay, search) if options.get("urgent", false) else fit_air(best, main_budgets, harbor, speed, start_delay, search)
+	var dealt: Array = []
+	var air: Array = fit_air_urgent(best, main_budgets, harbor, speed, start_delay, search, dealt) if options.get("urgent", false) else fit_air(best, main_budgets, harbor, speed, start_delay, search, dealt)
 	# Hand the pairs out in random survivor order, so ids say nothing about distance either.
+	# "budget": the level file's budget this spot was dealt (fit_air_routes refits from it).
 	var pairs: Array = []
 	for index in range(best.size()):
-		pairs.append({"position": best[index], "oxygen": air[index]})
+		pairs.append({"position": best[index], "oxygen": air[index], "budget": dealt[index]})
 	_shuffle(pairs)
 	if reserve_indices.is_empty():
 		return pairs
@@ -184,9 +196,10 @@ func _cluster_spread(spots: Array, size: int) -> float:
 ## The level's own budgets, smallest to the nearest survivor, each raised (in 5-second steps) until a
 ## beginner with the starting boat, one trip each, nearest first, arrives with MIN_AIR_SHARE of it
 ## left. Spots must be sorted by distance from the harbor. search: extra seconds per trip.
-func fit_air(spots: Array, budgets: Array, harbor: Vector2, speed: float, start_delay: float, search: float = 0.0) -> Array:
+func fit_air(spots: Array, budgets: Array, harbor: Vector2, speed: float, start_delay: float, search: float = 0.0, dealt: Array = []) -> Array:
 	var sorted_budgets := budgets.duplicate()
 	sorted_budgets.sort()
+	dealt.assign(sorted_budgets)
 	var air: Array = []
 	var clock := start_delay
 	for index in range(spots.size()):
@@ -203,9 +216,10 @@ func fit_air(spots: Array, budgets: Array, harbor: Vector2, speed: float, start_
 ## 5-second steps) until the same beginner, rescuing one per trip in order of least air first,
 ## arrives with MIN_AIR_SHARE left. Raising keeps that order, so the AIR labels always show a
 ## working plan. Returns the air per spot, in the order of `spots`.
-func fit_air_urgent(spots: Array, budgets: Array, harbor: Vector2, speed: float, start_delay: float, search: float = 0.0) -> Array:
+func fit_air_urgent(spots: Array, budgets: Array, harbor: Vector2, speed: float, start_delay: float, search: float = 0.0, dealt_out: Array = []) -> Array:
 	var dealt := budgets.duplicate()
 	_shuffle(dealt)
+	dealt_out.assign(dealt)
 	var order: Array = range(spots.size())
 	order.sort_custom(func(a: int, b: int) -> bool:
 		if not is_equal_approx(float(dealt[a]), float(dealt[b])):
@@ -220,6 +234,41 @@ func fit_air_urgent(spots: Array, budgets: Array, harbor: Vector2, speed: float,
 		clock += THINK_SECONDS + search + leg + PICKUP_SECONDS
 		var needed := ceilf(clock / (1.0 - MIN_AIR_SHARE) / 5.0) * 5.0
 		floor_air = maxf(floor_air, maxf(float(dealt[index]), needed))
+		air[index] = floor_air
+		clock += leg + UNLOAD_SECONDS
+	return air
+
+
+## Levels with an oxygen profile (LevelDefinition.route_air_share): the air refitted on the real
+## routes of this attempt. legs: seconds from the harbor to each spot along the real route (rocks
+## and whirlpools included, steering's TURN factor applied). budgets: the level file's budget each
+## spot was dealt; it stays the minimum. The beginner rescues one survivor per trip, in order of
+## least dealt budget (urgent) or nearest first, hesitating THINK_SECONDS + search before each trip,
+## and must arrive with `share` of every budget left. damage_speed < 1 (Levels 8-10): the beginner
+## may hit a rock once; then every later pickup allows for the slowest leg so far sailed at that
+## speed, plus DAMAGE_STOP_SECONDS for the hit itself. Budgets are rounded up to 5 s and raised so
+## that, in the beginner's order, nobody has less air than the one before (the AIR labels keep
+## showing a working order). Returns the air per spot, in the order of `legs`.
+static func fit_air_routes(legs: Array, budgets: Array, start_delay: float, search: float, share: float, urgent: bool, damage_speed: float = 1.0) -> Array:
+	var order: Array = range(legs.size())
+	order.sort_custom(func(a: int, b: int) -> bool:
+		if urgent and not is_equal_approx(float(budgets[a]), float(budgets[b])):
+			return float(budgets[a]) < float(budgets[b])
+		return float(legs[a]) < float(legs[b]))
+	var air: Array = []
+	air.resize(legs.size())
+	var clock := start_delay
+	var floor_air := 0.0
+	var slowest := 0.0
+	for index in order:
+		var leg: float = legs[index]
+		slowest = maxf(slowest, leg)
+		clock += THINK_SECONDS + search + leg + PICKUP_SECONDS
+		var allowance := 0.0
+		if damage_speed < 1.0:
+			allowance = slowest * (1.0 / damage_speed - 1.0) + DAMAGE_STOP_SECONDS
+		var needed := ceilf((clock + allowance) / (1.0 - share) / 5.0) * 5.0
+		floor_air = maxf(floor_air, maxf(float(budgets[index]), needed))
 		air[index] = floor_air
 		clock += leg + UNLOAD_SECONDS
 	return air
@@ -243,16 +292,30 @@ static func spread(spots: Array) -> float:
 
 
 func clearance(point: Vector2) -> float:
+	if _seen_generation != RoutePlanner._collider_generation:
+		refresh_obstacles()
 	var smallest := INF
+	for circle: Array in _circles:
+		smallest = minf(smallest, (circle[0] as Vector2).distance_to(point) - float(circle[1]))
+	for rect in _rects:
+		var nearest := Vector2(clampf(point.x, rect.position.x, rect.end.x), clampf(point.y, rect.position.y, rect.end.y))
+		smallest = minf(smallest, nearest.distance_to(point))
+	return smallest
+
+
+## Re-reads the colliders (see _circles). Switched-off rocks are left out.
+func refresh_obstacles() -> void:
+	_seen_generation = RoutePlanner._collider_generation
+	_circles.clear()
+	_rects.clear()
 	for collider in _shapes:
+		if collider.disabled:
+			continue # A rock switched off for this level.
 		if collider.shape is CircleShape2D:
-			smallest = minf(smallest, collider.global_position.distance_to(point) - (collider.shape as CircleShape2D).radius)
+			_circles.append([collider.global_position, (collider.shape as CircleShape2D).radius])
 		elif collider.shape is RectangleShape2D:
 			var size := (collider.shape as RectangleShape2D).size
-			var rect := Rect2(collider.global_position - size * 0.5, size)
-			var nearest := Vector2(clampf(point.x, rect.position.x, rect.end.x), clampf(point.y, rect.position.y, rect.end.y))
-			smallest = minf(smallest, nearest.distance_to(point))
-	return smallest
+			_rects.append(Rect2(collider.global_position - size * 0.5, size))
 
 
 func _pick(taken: Array, harbor: Vector2, lighthouse: Vector2, reach: float, avoid_cue: bool, spacing: float = MIN_SPACING, harbor_gap: float = HARBOR_GAP) -> Vector2:
@@ -272,12 +335,10 @@ func _valid(point: Vector2, taken: Array, harbor: Vector2, lighthouse: Vector2, 
 		return false
 	if avoid_cue and CUE_AREA.has_point(point):
 		return false
-	if clearance(point) < CLEARANCE:
-		return false
 	for other: Vector2 in taken:
 		if other.distance_to(point) < spacing:
 			return false
-	return true
+	return clearance(point) >= CLEARANCE # The costliest rule last.
 
 
 func _shuffle(items: Array) -> void:

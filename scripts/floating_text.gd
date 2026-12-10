@@ -47,7 +47,7 @@ func _draw() -> void:
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x + 20.0
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * pop)
 	var bubble := StyleBoxFlat.new()
-	bubble.bg_color = Color(0.05, 0.11, 0.16, 0.9 * alpha)
+	bubble.bg_color = Color(0.12, 0.12, 0.12, 0.9 * alpha)
 	bubble.border_color = Color(color, alpha)
 	bubble.set_border_width_all(2)
 	bubble.set_corner_radius_all(10)

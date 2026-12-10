@@ -5,7 +5,7 @@ extends Control
 
 const GOLD := Color("ffda92")
 const TEAL := Color("7fe0cc")
-const EMPTY := Color("2d4655")
+const EMPTY := Color8(72, 72, 72)
 const BAR := Vector2(26, 6)
 const GAP := 6.0
 

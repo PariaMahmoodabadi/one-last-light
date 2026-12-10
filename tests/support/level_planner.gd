@@ -20,6 +20,12 @@ func _init(planner: RoutePlanner, gate: Vector2) -> void:
 	harbor_gate = gate
 
 
+## The whirlpools of this attempt: routes keep out of them (see WhirlpoolLayout.route_keep_out).
+func set_keep_out(circles: Array) -> void:
+	routes.set_keep_out(circles)
+	_cache.clear()
+
+
 ## Route length in pixels between two points, from the real collision-aware route.
 func distance(a: Vector2, b: Vector2) -> float:
 	var key := "%d,%d>%d,%d" % [roundi(a.x), roundi(a.y), roundi(b.x), roundi(b.y)]
@@ -54,14 +60,19 @@ func leg(a: Vector2, b: Vector2, a_is_survivor: bool, b_is_survivor: bool) -> fl
 const EXHAUSTIVE_LIMIT := 6
 
 
-func best_plan(people: Array, capacity: int, speed: float, search_delay: float = 0.0, by_ratio: bool = false) -> Dictionary:
+## damage (Levels 8-10, optional): the boat hits a rock on purpose once (see _replay), so the plan
+## allows for the detour to the rock, the stop and the slower engine until the next pickup:
+## {trip: index of the trip, when: "out" (before its first pickup) or "back" (after its last, so the
+## way home and the next trip's way out are slow), via: approach point, hit: where the boat stops
+## against the rock, factor: the damaged speed share, stop: seconds the hit costs}.
+func best_plan(people: Array, capacity: int, speed: float, search_delay: float = 0.0, by_ratio: bool = false, damage: Dictionary = {}) -> Dictionary:
 	if people.size() > EXHAUSTIVE_LIMIT:
-		return _search_plan(people, capacity, speed, search_delay, by_ratio)
+		return _search_plan(people, capacity, speed, search_delay, by_ratio, damage)
 	var best: Dictionary = {}
 	var key := "min_ratio" if by_ratio else "min_reserve"
 	for order in _permutations(people.size()):
 		for cut_mask in range(1 << maxi(people.size() - 1, 0)):
-			var plan := _replay(people, order, cut_mask, capacity, speed, search_delay)
+			var plan := _replay(people, order, cut_mask, capacity, speed, search_delay, damage)
 			if plan.is_empty():
 				continue
 			if best.is_empty() or plan[key] > best[key]:
@@ -69,7 +80,7 @@ func best_plan(people: Array, capacity: int, speed: float, search_delay: float =
 	return best
 
 
-func _search_plan(people: Array, capacity: int, speed: float, search_delay: float, by_ratio: bool) -> Dictionary:
+func _search_plan(people: Array, capacity: int, speed: float, search_delay: float, by_ratio: bool, damage: Dictionary = {}) -> Dictionary:
 	var key := "min_ratio" if by_ratio else "min_reserve"
 	var masks := _cut_masks(people.size(), capacity)
 	var starts: Array = []
@@ -82,7 +93,7 @@ func _search_plan(people: Array, capacity: int, speed: float, search_delay: floa
 	var best: Dictionary = {}
 	for start in starts:
 		var order: Array = start.duplicate()
-		var current := _best_cut(people, order, masks, capacity, speed, search_delay, key)
+		var current := _best_cut(people, order, masks, capacity, speed, search_delay, key, damage)
 		var improved := true
 		var sweeps := 0
 		while improved and sweeps < 12:
@@ -103,7 +114,7 @@ func _search_plan(people: Array, capacity: int, speed: float, search_delay: floa
 						else:
 							var item = candidate.pop_at(i)
 							candidate.insert(j, item)
-						var plan := _best_cut(people, candidate, masks, capacity, speed, search_delay, key)
+						var plan := _best_cut(people, candidate, masks, capacity, speed, search_delay, key, damage)
 						if not plan.is_empty() and (current.is_empty() or plan[key] > current[key] + 0.0001):
 							current = plan
 							order = candidate
@@ -113,10 +124,10 @@ func _search_plan(people: Array, capacity: int, speed: float, search_delay: floa
 	return best
 
 
-func _best_cut(people: Array, order: Array, masks: Array, capacity: int, speed: float, search_delay: float, key: String) -> Dictionary:
+func _best_cut(people: Array, order: Array, masks: Array, capacity: int, speed: float, search_delay: float, key: String, damage: Dictionary = {}) -> Dictionary:
 	var best: Dictionary = {}
 	for mask in masks:
-		var plan := _replay(people, order, mask, capacity, speed, search_delay)
+		var plan := _replay(people, order, mask, capacity, speed, search_delay, damage)
 		if not plan.is_empty() and (best.is_empty() or plan[key] > best[key]):
 			best = plan
 	return best
@@ -141,7 +152,7 @@ func _compose(remaining: int, capacity: int, used: int, mask: int, masks: Array)
 		_compose(remaining - part, capacity, used + part, next_mask, masks)
 
 
-func _replay(people: Array, order: Array, cut_mask: int, capacity: int, speed: float, search_delay: float) -> Dictionary:
+func _replay(people: Array, order: Array, cut_mask: int, capacity: int, speed: float, search_delay: float, damage: Dictionary = {}) -> Dictionary:
 	var trips: Array = [[]]
 	for index in range(order.size()):
 		if index > 0 and (cut_mask >> (index - 1)) & 1 == 1:
@@ -156,13 +167,22 @@ func _replay(people: Array, order: Array, cut_mask: int, capacity: int, speed: f
 	var min_reserve := INF
 	var min_ratio := INF
 	var ids: Array = []
-	for trip in trips:
+	var damaged := false # Sailing on a damaged engine until the next pickup.
+	var slow: float = damage.get("factor", 1.0)
+	for trip_index in range(trips.size()):
+		var trip: Array = trips[trip_index]
 		var here := harbor_gate
 		var here_is_survivor := false
 		var trip_ids: Array = []
+		if not damage.is_empty() and int(damage["trip"]) == trip_index and damage["when"] == "out":
+			clock += distance(here, damage["via"]) * TURN_FACTOR / speed + _ram_seconds(damage, speed)
+			here = damage["hit"]
+			damaged = true
 		for person_index in trip:
 			var person: Dictionary = people[person_index]
-			clock += leg(here, person["position"], here_is_survivor, true) * TURN_FACTOR / speed + PICKUP_OVERHEAD
+			var pace := speed * (slow if damaged else 1.0)
+			clock += leg(here, person["position"], here_is_survivor, true) * TURN_FACTOR / pace + PICKUP_OVERHEAD
+			damaged = false # The pickup repairs the engine.
 			pickups[person["id"]] = clock
 			reserves[person["id"]] = person["oxygen"] - clock
 			min_reserve = minf(min_reserve, reserves[person["id"]])
@@ -170,9 +190,19 @@ func _replay(people: Array, order: Array, cut_mask: int, capacity: int, speed: f
 			here = person["position"]
 			here_is_survivor = true
 			trip_ids.append(person["id"])
-		clock += leg(here, harbor_gate, here_is_survivor, false) * TURN_FACTOR / speed + TRIP_OVERHEAD
+		if not damage.is_empty() and int(damage["trip"]) == trip_index and damage["when"] == "back":
+			clock += leg(here, damage["via"], here_is_survivor, false) * TURN_FACTOR / speed + _ram_seconds(damage, speed)
+			here = damage["hit"]
+			here_is_survivor = false
+			damaged = true
+		clock += leg(here, harbor_gate, here_is_survivor, false) * TURN_FACTOR / (speed * (slow if damaged else 1.0)) + TRIP_OVERHEAD
 		ids.append(trip_ids)
 	return {"trips": ids, "pickup_times": pickups, "reserves": reserves, "min_reserve": min_reserve, "min_ratio": min_ratio, "total_time": clock}
+
+
+## The run-up from the approach point into the rock, and what the hit itself costs.
+func _ram_seconds(damage: Dictionary, speed: float) -> float:
+	return (damage["via"] as Vector2).distance_to(damage["hit"]) / speed + float(damage.get("stop", 2.0))
 
 
 func _permutations(count: int) -> Array:

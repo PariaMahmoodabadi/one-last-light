@@ -1,7 +1,8 @@
 class_name LifeHeart
 extends Control
-## One life in the top HUD. A level has allowed_losses + 1 of them; each drowned survivor takes one.
-## Drawn with canvas primitives, like the rest of the graybox.
+## One life in the top HUD (Heart.png). A level has allowed_losses + 1 of them; each drowned survivor
+## takes one, and the Empty-Heart.png main draws in its slot shows through.
+## The heart shape below is still used by the big heart-break animation.
 
 const FILL := Color("f0727a")
 const OUTLINE := Color("ffd0d3")
@@ -55,9 +56,4 @@ static func closed(points: PackedVector2Array) -> PackedVector2Array:
 
 
 func _draw() -> void:
-	var shape := heart_shape(size)
-	draw_set_transform(size * 0.5, 0.0, Vector2.ONE)
-	draw_colored_polygon(shape, FILL)
-	draw_polyline(closed(shape), OUTLINE, 1.4, true)
-	draw_circle(Vector2(-size.x * 0.2, -size.y * 0.18), size.x * 0.08, SHINE)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	GameArt.draw_fitted(self, GameArt.HEART, Rect2(Vector2.ZERO, size).grow(-1.0))

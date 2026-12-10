@@ -1,6 +1,6 @@
 class_name Lighthouse
 extends Node2D
-## The drawn cone and contact detection use the same mouse-controlled bearing.
+## The drawn cone and contact detection use the same mouse-controlled bearing and the same sector.
 
 @export var rotation_speed: float = 6.0 # radians per second
 @export var beam_length: float = 660.0
@@ -19,6 +19,11 @@ var enabled: bool = true
 var light_level: int = 0
 ## 1.0 in a clear night (Levels 1-5); smaller in the dark.
 var night_scale: float = 1.0
+## Tint of the island and tower art (main shades them at night; the beam keeps its colour).
+var art_tint: Color = Color.WHITE:
+	set(value):
+		art_tint = value
+		queue_redraw()
 var _base_length: float = -1.0
 var _base_width: float = -1.0
 
@@ -62,11 +67,20 @@ func aim_at(point: Vector2, delta: float) -> void:
 		queue_redraw()
 
 
-## The LIGHTHOUSE name under the tower, in global coordinates.
+## The island art in global coordinates: captions and hints drawn on the chart keep off it. (The
+## island used to carry a LIGHTHOUSE label; the illustrated tower now says what it is.)
+## The island and tower artwork as drawn, in global coordinates (for keeping overlays off it).
+func art_rect() -> Rect2:
+	var scale := GameArt.ISLAND_SCALE
+	var island := Rect2((GameArt.ISLAND_POS - GameArt.ISLAND_CENTER) * scale, GameArt.ISLAND.get_size() * scale)
+	var tower := Rect2((GameArt.TOWER_POS - GameArt.ISLAND_CENTER) * scale, GameArt.TOWER.get_size() * scale)
+	return get_global_transform() * island.merge(tower)
+
+
 func label_rect() -> Rect2:
-	var font := ThemeDB.fallback_font
-	var width := font.get_string_size("LIGHTHOUSE", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-	return get_global_transform() * Rect2(Vector2(-46, 70 - font.get_ascent(12)), Vector2(width, font.get_height(12)))
+	var scale := GameArt.ISLAND_SCALE
+	var top_left := (Vector2(836, 502) - GameArt.ISLAND_CENTER) * scale
+	return get_global_transform() * Rect2(top_left, Vector2(250, 203) * scale)
 
 
 func is_illuminated(world_position: Vector2) -> bool:
@@ -77,38 +91,44 @@ func is_illuminated(world_position: Vector2) -> bool:
 
 
 func _draw() -> void:
-	# Drawing geometry avoids sprite imports and works with Compatibility rendering.
-	var cone := PackedVector2Array([Vector2.ZERO])
-	for step in range(25):
-		var angle: float = beam_angle - beam_width * 0.5 + beam_width * step / 24.0
-		cone.append(Vector2.from_angle(angle) * beam_length)
-	draw_colored_polygon(cone, Color(1.0, 0.86, 0.39, 0.13))
-	draw_line(Vector2.ZERO, cone[1], Color(1.0, 0.88, 0.46, 0.20), 1.0, true)
-	draw_line(Vector2.ZERO, cone[cone.size() - 1], Color(1.0, 0.88, 0.46, 0.20), 1.0, true)
-	draw_line(Vector2.ZERO, Vector2.from_angle(beam_angle) * beam_length,
-		Color(1.0, 0.90, 0.60, 0.10), 2.0, true)
+	# Island.png and lighthouse.png as the design composes them, scaled so the island is about as big
+	# as its 48 px collision circle and centred on it. The beam goes between the sand and the tower.
+	var scale := GameArt.ISLAND_SCALE
+	draw_texture_rect(GameArt.ISLAND, Rect2((GameArt.ISLAND_POS - GameArt.ISLAND_CENTER) * scale, GameArt.ISLAND.get_size() * scale), false, art_tint)
+	_draw_beam()
+	draw_texture_rect(GameArt.TOWER, Rect2((GameArt.TOWER_POS - GameArt.ISLAND_CENTER) * scale, GameArt.TOWER.get_size() * scale), false, art_tint)
+	if enabled:
+		# The lamp glows softly, a little brighter with each Lighthouse Power level.
+		var lamp := (GameArt.LAMP - GameArt.ISLAND_CENTER) * scale
+		var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+		draw_circle(lamp, 7.0 + 2.0 * light_level, Color(1.0, 0.85, 0.4, 0.16 + 0.08 * glow))
+		draw_circle(lamp, 3.5, Color(1.0, 0.93, 0.7, 0.55 + 0.2 * glow))
 
-	draw_circle(Vector2.ZERO, 55.0, Color(0.35, 0.55, 0.59, 0.18))
-	var island := PackedVector2Array([
-		Vector2(-46, -11), Vector2(-31, -37), Vector2(3, -46),
-		Vector2(35, -31), Vector2(48, 6), Vector2(26, 38),
-		Vector2(-9, 47), Vector2(-39, 29),
-	])
-	draw_colored_polygon(island, Color("48575d"))
-	island.append(island[0])
-	draw_polyline(island, Color("7d8d8f"), 2.0, true)
-	draw_circle(Vector2(-24, 17), 8.0, Color("617174"))
-	draw_circle(Vector2(26, 12), 6.0, Color("617174"))
 
-	var tower := PackedVector2Array([
-		Vector2(-13, 21), Vector2(13, 21), Vector2(9, -24), Vector2(-9, -24),
-	])
-	draw_colored_polygon(tower, Color("e8e4cc"))
-	draw_rect(Rect2(-11, -3, 22, 10), Color("c76b54"))
-	draw_rect(Rect2(-5, 10, 10, 11), Color("263c43"))
-	draw_rect(Rect2(-13, -30, 26, 10), Color("243a42"))
-	draw_rect(Rect2(-10, -28, 20, 6), Color("ffe69a"))
-	draw_line(Vector2(-17, -31), Vector2(17, -31), Color("dce2d6"), 3.0, true)
-	draw_line(Vector2(-14, -18), Vector2(14, -18), Color("dce2d6"), 3.0, true)
-	draw_string(ThemeDB.fallback_font, Vector2(-46, 70), "LIGHTHOUSE",
-		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color("a5b9ba"))
+## The beam art (Light--01 / Light-02 / Light-03 for Lighthouse Power 0 / 1 / 2) mapped onto the real
+## detection sector: apex on the lighthouse, beam_length long and beam_width wide, so what is lit on
+## screen is exactly what is_illuminated() detects. Each fan slice takes the matching slice of the art.
+func _draw_beam() -> void:
+	var tier := clampi(light_level, 0, GameArt.BEAMS.size() - 1)
+	var texture: Texture2D = GameArt.BEAMS[tier]
+	var texture_size := texture.get_size()
+	var apex_uv: Vector2 = GameArt.BEAM_APEX[tier] / texture_size
+	var spread := tan(GameArt.BEAM_HALF_ANGLE[tier]) * GameArt.BEAM_LENGTH
+	var steps := 24
+	var white := PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])
+	var previous_point := Vector2.ZERO
+	var previous_uv := Vector2.ZERO
+	for step in range(steps + 1):
+		var across := -1.0 + 2.0 * step / steps
+		var point := Vector2.from_angle(beam_angle + across * beam_width * 0.5) * beam_length
+		var uv := (GameArt.BEAM_APEX[tier] + Vector2(GameArt.BEAM_LENGTH, across * spread)) / texture_size
+		if step > 0:
+			draw_primitive(PackedVector2Array([Vector2.ZERO, previous_point, point]), white,
+				PackedVector2Array([apex_uv, previous_uv, uv]), texture)
+		previous_point = point
+		previous_uv = uv
+	# The art fades out towards its end; a faint rim shows where detection really stops.
+	var edge := Color(1.0, 0.82, 0.35, 0.10)
+	draw_line(Vector2.ZERO, Vector2.from_angle(beam_angle - beam_width * 0.5) * beam_length, edge, 1.0, true)
+	draw_line(Vector2.ZERO, Vector2.from_angle(beam_angle + beam_width * 0.5) * beam_length, edge, 1.0, true)
+	draw_arc(Vector2.ZERO, beam_length, beam_angle - beam_width * 0.5, beam_angle + beam_width * 0.5, 24, Color(1.0, 0.82, 0.35, 0.16), 1.5, true)

@@ -174,17 +174,12 @@ func _draw() -> void:
 		draw_arc(aim, 20.0 + 3.0 * beat, 0.0, TAU, 28, Color(1.0, 0.65, 0.35, 0.7), 2.0, true)
 	draw_set_transform(Vector2.ZERO, heading)
 	if phase != Phase.DOCKED:
-		draw_line(Vector2(-9, -3), Vector2(-15, -6), Color(0.65, 0.88, 0.91, 0.35), 1.2, true)
-		draw_line(Vector2(-9, 3), Vector2(-15, 6), Color(0.65, 0.88, 0.91, 0.35), 1.2, true)
-	# An orange inflatable: two tubes joined at the bow, a small outboard at the stern.
-	var tubes := PackedVector2Array([Vector2(11, 0), Vector2(7, -6), Vector2(-8, -6), Vector2(-9, 0), Vector2(-8, 6), Vector2(7, 6)])
-	draw_colored_polygon(tubes, Color("ff8a3d"))
-	var loop := tubes.duplicate()
-	loop.append(tubes[0])
-	draw_polyline(loop, Color("6b2f12"), 1.5, true)
-	draw_rect(Rect2(-6, -3.5, 11, 7), Color("2b3a40"))
-	draw_rect(Rect2(-12, -2, 3, 4), Color("3f4a4f"))
+		draw_line(Vector2(-11, -3), Vector2(-17, -6), Color(0.65, 0.88, 0.91, 0.35), 1.2, true)
+		draw_line(Vector2(-11, 3), Vector2(-17, 6), Color(0.65, 0.88, 0.91, 0.35), 1.2, true)
+	# Little-Boat.png, the green inflatable; its bow points left in the art, so it turns half a turn.
+	draw_set_transform(Vector2.ZERO, heading + PI, Vector2.ONE * GameArt.DINGHY_SCALE)
+	draw_texture(GameArt.DINGHY, -GameArt.DINGHY.get_size() * 0.5)
 	if passenger != null:
-		draw_circle(Vector2(0, 0), 3.2, Color("ff8a2a"))
-		draw_circle(Vector2(0, 0), 2.0, Color("f5d7b0"))
+		draw_circle(Vector2.ZERO, 7.5, Color("ff8a2a"))
+		draw_circle(Vector2.ZERO, 4.8, Color("f5d7b0"))
 	draw_set_transform(Vector2.ZERO)

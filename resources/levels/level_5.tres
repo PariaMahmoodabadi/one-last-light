@@ -48,3 +48,6 @@ time_limit = 240
 allowed_losses = 2
 show_mouse_cue = false
 first_sighting_message = "Careful! If three people drown, the game is lost."
+whirlpool_count = 1
+whirlpool_fallback = PackedVector2Array(110, 275)
+whirlpool_strength = 0.85

@@ -34,8 +34,8 @@ func _draw() -> void:
 		var lit := clampf((_time - 0.12 * index) / 0.3, 0.0, 1.0)
 		var perfect := stars[index] >= 3
 		var box := StyleBoxFlat.new()
-		box.bg_color = Color("1c3d49").lerp(Color("23505a"), lit * (1.0 if perfect else 0.4))
-		box.border_color = (HudIcons.GOLD if perfect else HudIcons.TEAL) if stars[index] > 0 else Color("2d4655")
+		box.bg_color = GameArt.CARD_FILL.lerp(Color8(66, 66, 64), lit * (1.0 if perfect else 0.4))
+		box.border_color = (HudIcons.GOLD if perfect else HudIcons.TEAL) if stars[index] > 0 else GameArt.CARD_BORDER.darkened(0.4)
 		box.set_border_width_all(2 if perfect else 1)
 		box.set_corner_radius_all(8)
 		draw_style_box(box, rect)

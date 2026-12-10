@@ -158,17 +158,26 @@ func _survivor_by_id(id: int) -> Survivor:
 func _check_classic_layouts() -> void:
 	var row := 0
 	var same := true
+	# Since Phase 3/4 every attempt also draws its own rocks, so a whole attempt can no longer match
+	# the five-level game. Its survivor and air rules must: on the original rocks (the scene's), the
+	# same generator seed gives exactly the original survivors and air budgets.
 	for index in range(5):
 		for layout_seed in [7, 99]:
 			manager.load_level(index)
+			manager._restore_scene_rocks()
 			manager.layout.rng.seed = layout_seed
-			manager.prepare_round()
+			var pairs: Array = manager._random_pairs()
 			var expected: Array = GOLDEN[row]
 			row += 1
-			for k in range(manager.survivors.size()):
-				var person := manager.survivors[k]
-				same = same and int(person.position.x) == expected[k][0] and int(person.position.y) == expected[k][1] and int(person.oxygen_duration) == expected[k][2]
-	_expect(same, "Levels 1-5: every seeded random layout and air budget is identical to the original five-level game")
+			same = same and pairs.size() == expected.size()
+			for k in range(mini(pairs.size(), expected.size())):
+				var spot: Vector2 = pairs[k]["position"]
+				same = same and int(spot.x) == expected[k][0] and int(spot.y) == expected[k][1] and int(pairs[k]["oxygen"]) == expected[k][2]
+	_expect(same, "Levels 1-5: on the original rocks, every seeded survivor layout and air budget is identical to the original five-level game")
+	var profile_free := true
+	for index in range(5):
+		profile_free = profile_free and manager.levels[index].route_air_share == 0.0
+	_expect(profile_free, "Levels 1-5 keep the original air fitting (no route oxygen profile)")
 	var classic := true
 	for index in range(5):
 		manager.load_level(index)
@@ -339,6 +348,13 @@ func _check_dinghy() -> void:
 	economy.levels["dinghy"] = 1
 	await _start_level(7)
 	dinghy = manager.dinghy
+	# (fixture) This section parks the boat at fixed spots and waits there for up to 15 s at a time.
+	# Level 7's random whirlpools could sit beside one of those spots and pull it under, which this
+	# dinghy check is not about. The whirlpools sit this attempt out (hazard_suite.gd covers them,
+	# the dinghy's way around them included).
+	for whirlpool in manager.whirlpools:
+		whirlpool.visible = false
+	dinghy.router.set_keep_out([])
 	_expect(dinghy.visible and dinghy.is_docked() and dinghy.global_position.distance_to(harbor.global_position) < harbor.safe_radius, "Owned: the dinghy waits in the harbor")
 	for person in manager.survivors:
 		person.oxygen_remaining = 400.0 # (fixture) nobody drowns while the dinghy is timed

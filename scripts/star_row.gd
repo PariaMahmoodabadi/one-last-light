@@ -1,6 +1,7 @@
 class_name StarRow
 extends Control
-## Result screen: the level's 1-3 star rating. Stars earned for the first time pop in.
+## The level's 1-3 star rating with the design's stars (Star / Empty-Star on the level cards,
+## Big-Star / Big-Empty-Star on the results). Stars earned for the first time pop in.
 
 var stars: int = 0
 var previous_best: int = 0

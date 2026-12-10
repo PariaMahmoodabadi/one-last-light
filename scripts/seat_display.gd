@@ -1,10 +1,13 @@
 class_name SeatDisplay
 extends Control
-## HUD: a lifeboat with one dot per seat. Empty seats are hollow; a boarded survivor turns a seat
-## green with a short pop. A newly bought seat can be highlighted (pulsing glow).
+## HUD: the header's boat and one person per seat (Header.png). An empty seat is Availeble-Person.png;
+## a boarded survivor turns it into the green Picked-up-Person.png with a short pop. A newly bought
+## seat can be highlighted (pulsing glow).
 
-const DOT := 15.0
-const PITCH := 22.0
+const PERSON_HEIGHT := 17.0
+const PITCH := 15.0
+## Where the first person stands, right of the boat (Header.png at 0.6).
+const FIRST_SEAT := Vector2(95, 22)
 
 var capacity: int = 1
 var passengers: int = 0
@@ -25,7 +28,7 @@ func set_state(new_capacity: int, new_passengers: int) -> void:
 			_pops[index] = 0.0
 	capacity = new_capacity
 	passengers = new_passengers
-	custom_minimum_size.x = 48.0 + capacity * PITCH
+	custom_minimum_size.x = FIRST_SEAT.x + 8.0 + (capacity - 1) * PITCH
 	size.x = custom_minimum_size.x
 	queue_redraw()
 
@@ -41,20 +44,16 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	HudIcons.boat(self, Vector2(16, 20), 30.0)
+	GameArt.draw_fitted(self, GameArt.ICON_BOAT, Rect2(2, 9, 78, 24))
 	for index in range(capacity):
-		var center := Vector2(48 + index * PITCH, 20)
+		var center := FIRST_SEAT + Vector2(index * PITCH, 0)
 		var scale_now := 1.0
 		if _pops.has(index):
 			scale_now = 1.0 + 0.6 * sin(clampf(_pops[index] / 0.45, 0.0, 1.0) * PI)
 		if index == highlight_seat:
 			var glow := 0.5 + 0.5 * sin(_time * 7.0)
-			draw_circle(center, DOT * (1.0 + 0.7 * glow), Color(HudIcons.GOLD, 0.25 + 0.3 * glow))
-		var radius := DOT * 0.5 * scale_now
-		if index < passengers:
-			draw_circle(center, radius, Color("6fe39a"))
-			draw_arc(center, radius, 0.0, TAU, 20, Color.WHITE, 1.6, true)
-			HudIcons.person(self, center + Vector2(0, 1), radius * 1.5, Color("0d1c29"))
-		else:
-			draw_circle(center, radius, Color(0.08, 0.15, 0.2))
-			draw_arc(center, radius, 0.0, TAU, 20, HudIcons.GOLD if index == highlight_seat else HudIcons.MUTED, 1.6, true)
+			draw_circle(center, PERSON_HEIGHT * (0.6 + 0.4 * glow), Color(HudIcons.GOLD, 0.25 + 0.3 * glow))
+		var texture := GameArt.PERSON_PICKED_UP if index < passengers else GameArt.PERSON_AVAILABLE
+		GameArt.draw_centered(self, texture, center, PERSON_HEIGHT * scale_now)
+		if index >= passengers and index == highlight_seat:
+			draw_arc(center, PERSON_HEIGHT * 0.62, 0.0, TAU, 20, HudIcons.GOLD, 1.4, true)

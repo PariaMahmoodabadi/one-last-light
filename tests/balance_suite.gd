@@ -34,10 +34,18 @@ const EXPECTED_COUNTS := [2, 3, 4, 5, 6, 6, 7, 7, 8, 8]
 ## Planner assumptions that a person cannot beat: a pause to read the timers before every trip.
 const DECISION_SECONDS := 3.0
 const HARBOR_GATE_OFFSET := Vector2(-38, 0)
-## Room kept beside every rock when planning, so wobbling 8-way steering never grazes one.
-const ROUTE_MARGIN := 10.0
+## Room kept beside every rock when planning, so wobbling 8-way steering never grazes one (it wobbles
+## about 13 px off the line; from Level 8 a graze at speed would damage the engine).
+const ROUTE_MARGIN := 16.0
 ## How long the bot keeps one key combination pressed before choosing again (a third of a second).
 const HOLD_FRAMES := 20
+## Within CAREFUL_DISTANCE px of a rock a careful player taps the keys instead of holding them: the
+## boat then wobbles about 5 px off its line instead of 13-20 (from Level 8 a graze damages the engine).
+const CAREFUL_HOLD_FRAMES := 8
+const CAREFUL_DISTANCE := 60.0
+const CAREFUL_SPEED := 60.0
+## How far ahead along its leg the bot aims (see _aim).
+const LOOKAHEAD := 40.0
 const ROUTE_STEP_RADIUS := 10.0
 ## In Levels 1-3 the boat only arrives after the player's first mouse move (assumed to take 1 s), the
 ## level's delay and the 3 s sail-in. Oxygen already runs during that time.
@@ -63,6 +71,8 @@ var plan_order: Array = []
 ## Level number -> seeded no-upgrade layouts in which "nearest first" would cost a star.
 var priority_decisions: Dictionary = {}
 var hold_frames_left := 0
+## Rock hits that damaged the engine in the current run (Levels 8-10).
+var engine_hits := 0
 var held_angle := 0.0
 
 
@@ -81,6 +91,12 @@ func _run() -> void:
 	await physics_frame
 	manager = main.get("manager")
 	boat = manager.boat
+	# Levels 8-10: a rock grazed hard enough damages the engine. The bot should never do that by
+	# accident; if it does, the log says when (the slower boat then explains a tight pickup).
+	boat.rock_hit.connect(func(impact: float) -> void: print("  rock hit at %.0f px/s into the rock (boat speed %.0f)" % [impact, boat.velocity.length()]))
+	manager.engine_damaged.connect(func() -> void:
+		engine_hits += 1
+		print("  ENGINE DAMAGED by a rock at %.1fs elapsed, boat at %s" % [manager.elapsed_time, boat.global_position]))
 	var hull := (boat.get_node("CollisionShape2D") as CollisionShape2D).shape as CircleShape2D
 	planner = LevelPlanner.new(RoutePlanner.new(boat, main.get_node("World"), hull.radius, ROUTE_MARGIN), manager.harbor.global_position + HARBOR_GATE_OFFSET)
 	_check_level_data()
@@ -97,6 +113,15 @@ func _run() -> void:
 			await _play(level_index, 1, 0, "no upgrades", layout_seed)
 		for config in CONFIGS[level_index + 1]:
 			await _play(level_index, config[0], config[1], config[2], LAYOUT_SEEDS[0], config[3])
+		if manager.levels[level_index].whirlpool_count > 0 and level_index < 5:
+			# The last resort when no random survivor layout fits: the level file's survivors and the
+			# verified whirlpool spots, with the starting boat. Levels 6-10's file layouts carry the
+			# raw air budgets, which the random layouts raise; even without whirlpools the starting
+			# boat cannot save everyone on them (see TESTING.md), so only Levels 3-5 play it here.
+			manager.randomize_layouts = false
+			await _play(level_index, 1, 0, "level file layout, fallback whirlpools", 0)
+			_expect(manager.hazard_layout_source == "fallback", "Level %d: that run really used the fallback whirlpools" % (level_index + 1))
+			manager.randomize_layouts = true
 	_finish()
 
 
@@ -160,6 +185,7 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 		people[person.survivor_id] = person
 		person.picked_up.connect(_record_pickup)
 	tightest_reserve = INF
+	engine_hits = 0
 	bot_failed = false
 	dinghy_rescues = 0
 	if not manager.dinghy_delivered.is_connected(_count_dinghy):
@@ -167,6 +193,8 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 	for person in manager.survivors:
 		person.turned_critical.connect(func(p: Survivor) -> void: print("  RED ZONE: survivor %d at %.1fs elapsed (picked up later)" % [p.survivor_id, manager.elapsed_time]))
 	manager.start_round()
+	# The bot steers around this attempt's whirlpools, like a player who has seen them.
+	planner.set_keep_out(WhirlpoolLayout.route_keep_out(manager.active_whirlpools()))
 	# Supply a deterministic beam bearing in headless mode. The manager still runs its usual
 	# cone, memory and proximity detection every frame.
 	manager.lighthouse.set_process(false)
@@ -221,6 +249,9 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 		description, delivered, level.survivors.size(), manager.lost_count, manager.elapsed_time, level.time_limit, tightest_reserve, str(plan["trips"])])
 	_expect(manager.result == RescueGameManager.Result.VICTORY and delivered == level.survivors.size() and manager.lost_count == 0,
 		"%s: the bot delivers every survivor" % description)
+	_expect(manager.accidents == 0 and not manager.sinking, "%s: steering around the %d whirlpool(s), the boat is never pulled under" % [description, manager.whirlpools.size()])
+	if level.engine_damage:
+		_expect(engine_hits == 0, "%s: sailing its planned routes, the careful bot never damages the engine on a rock (%d)" % [description, engine_hits])
 	_expect(manager.elapsed_time < level.time_limit * 0.6, "%s: and finishes with at least 40%% of the clock to spare (%.0f s used)" % [description, manager.elapsed_time])
 	if use_dinghy and level.level_number == 7: # elsewhere the bot may find nobody in reach
 		_expect(dinghy_rescues > 0, "%s: the Rescue Dinghy brought at least one survivor home (%d)" % [description, dinghy_rescues])
@@ -280,34 +311,72 @@ func _go(target: Vector2, final_radius: float) -> void:
 		await _sail(path[index], final_radius if last else ROUTE_STEP_RADIUS)
 
 
+## A careful player does not turn while still coasting the other way (the boat carries on for about
+## 17 px when the keys change): before a leg that heads off at an angle, it lets the boat slow down.
+func _brake_for(direction: Vector2) -> void:
+	# What matters is the speed across the new leg: carried into the turn, it swings the boat aside.
+	if absf(boat.velocity.cross(direction)) < 45.0:
+		return
+	_release_keys()
+	for tick in range(40):
+		if absf(boat.velocity.cross(direction)) < 20.0 or not manager.round_active:
+			break
+		await physics_frame
+
+
 func _sail(point: Vector2, arrival_radius: float) -> void:
+	await _brake_for(boat.global_position.direction_to(point))
 	var deadline := manager.elapsed_time + 30.0
+	var leg_start := boat.global_position
 	while manager.round_active and not bot_failed and boat.global_position.distance_to(point) > arrival_radius:
 		if manager.elapsed_time > deadline:
-			_fail("Steering stalled at %s on approach to %s." % [boat.global_position, point])
+			_fail("Steering stalled at %s on approach to %s (engine damaged %s, velocity %s, sliding against %d)." % [boat.global_position, point, boat.engine_damaged, boat.velocity, boat.get_slide_collision_count()])
 			break
 		# Eight-way keyboard steering. A player holds a key pair for a moment, so the bot picks one of
 		# the two neighbouring compass headings and holds it for HOLD_FRAMES. Alternating them in the
 		# proportion that averages to the true bearing keeps the boat on its route.
 		if hold_frames_left <= 0:
-			var bearing := boat.global_position.angle_to_point(point)
+			# Inside a whirlpool's pull a player aims upstream: the wanted velocity minus the current.
+			# Outside every pull the drift is zero and this is the plain bearing to the point.
+			# A player follows the route's line, not just its end: aiming a little ahead of the closest
+			# point on the leg pulls the boat back whenever the compass headings let it drift aside.
+			var wanted := boat.global_position.direction_to(_aim(leg_start, point)) * boat.effective_speed()
+			var bearing := (wanted - boat.drift).angle()
 			var lower := floorf(bearing / (PI / 4.0)) * (PI / 4.0)
 			steer_phase += (bearing - lower) / (PI / 4.0)
 			held_angle = lower
 			if steer_phase >= 1.0:
 				held_angle = lower + PI / 4.0
 				steer_phase -= 1.0
-			hold_frames_left = HOLD_FRAMES
+			hold_frames_left = HOLD_FRAMES if _clear_of_rocks(CAREFUL_DISTANCE) else CAREFUL_HOLD_FRAMES
 		hold_frames_left -= 1
 		var heading := Vector2.from_angle(held_angle)
 		var strengths := [-heading.x, heading.x, -heading.y, heading.y]
+		# Close beside a rock a careful player eases off a fast boat rather than risk the engine.
+		var ease := boat.velocity.length() > CAREFUL_SPEED and not _clear_of_rocks(CAREFUL_DISTANCE * 0.75)
 		for index in range(KEYS.size()):
-			if strengths[index] > 0.5:
+			if strengths[index] > 0.5 and not ease:
 				Input.action_press(KEYS[index])
 			else:
 				Input.action_release(KEYS[index])
 		await physics_frame
 	_release_keys()
+
+
+## The point LOOKAHEAD px along the leg past the boat's closest point on it (the leg's end at most).
+func _aim(from: Vector2, to: Vector2) -> Vector2:
+	var length := from.distance_to(to)
+	if length < 1.0:
+		return to
+	var along := (boat.global_position - from).dot(from.direction_to(to))
+	return from.lerp(to, clampf((along + LOOKAHEAD) / length, 0.0, 1.0))
+
+
+func _clear_of_rocks(distance: float) -> bool:
+	for rock in manager.active_rocks():
+		if boat.global_position.distance_to(rock.global_position) - rock.radius - 12.0 < distance:
+			return false
+	return true
 
 
 func _survey(person: Survivor, seconds: float) -> void:

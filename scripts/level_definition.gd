@@ -62,6 +62,39 @@ enum AirOrder {
 ## Extra seconds per trip the air budgets allow for searching (dark levels).
 @export_range(0.0, 20.0) var search_seconds: float = 0.0
 
+@export_group("Oxygen")
+## The oxygen profile (Phase 4). 0: the air is fitted as in Levels 1-5 (SurvivorLayout.fit_air:
+## straight line × DETOUR, 40% left for the beginner). Above 0: after the attempt's rocks and
+## whirlpools are placed, each budget is fitted on the real routes around them
+## (SurvivorLayout.fit_air_routes) so that the beginner (starting boat, one survivor per trip, the
+## level's air order, hesitating THINK_SECONDS + search_seconds before every trip) still arrives
+## with this share of everyone's air: the smaller it is, the less slack a better player has. It must
+## stay above the red zone (Survivor.CRITICAL_RATIO, 25%), so the beginner keeps three stars.
+@export_range(0.0, 0.6) var route_air_share: float = 0.0
+
+@export_group("Rocks")
+## Rocks on the chart, every one at a random spot with a random size and picture in every attempt
+## (RockLayout). The level file's scene rocks are used only by the verified fallback layout.
+@export_range(0, 8) var rock_count: int = 8
+
+@export_group("Whirlpools")
+## Whirlpools in this level (none in Levels 1-2). Each attempt places them at random under the
+## safety rules of WhirlpoolLayout; whirlpool_fallback is used only if no random layout fits.
+@export_range(0, 6) var whirlpool_count: int = 0
+## Multiplier on every whirlpool's current in this level (Whirlpool.strength).
+@export_range(0.0, 2.0) var whirlpool_strength: float = 1.0
+## Verified spots used if the random placement cannot satisfy every rule (balance-tested).
+@export var whirlpool_fallback: PackedVector2Array = PackedVector2Array()
+## The level that introduces whirlpools explains them in a banner when play starts.
+@export var whirlpool_intro: bool = false
+
+@export_group("Engine damage")
+## From Level 8: a hard hit on a rock damages the engine (RescueBoat.engine_damaged) until the next
+## survivor is taken aboard. Off in Levels 1-7, where rocks only block the boat.
+@export var engine_damage: bool = false
+## The damaged boat's speed as a share of its upgraded speed (applied after the engine upgrade).
+@export_range(0.3, 1.0) var engine_damage_speed: float = 0.75
+
 @export_group("Reward")
 ## Light Points multiplier for this level's stars (harder levels pay more). Replays still pay only
 ## for stars not earned before.

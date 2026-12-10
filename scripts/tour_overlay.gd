@@ -10,10 +10,10 @@ extends Node2D
 ## banner, and survivors' air readouts). Neither takes input. advance() is public so tests can step
 ## it by hand.
 
-const DIM := Color(0.02, 0.05, 0.09, 0.66)
-const PANEL_BG := Color(0.05, 0.11, 0.16, 0.92)
+const DIM := Color(0.03, 0.03, 0.035, 0.66)
+const PANEL_BG := Color(0.13, 0.13, 0.13, 0.92)
 const PANEL_BORDER := Color("7fe0cc")
-const KEY_BG := Color("1f3a47")
+const KEY_BG := Color8(42, 42, 42)
 const KEY_BORDER := Color("e4ece8")
 const GOLD := Color("ffda92")
 const TEXT := Color("e4ece8")

@@ -46,6 +46,19 @@ position = Vector2(576, 342)
 [node name="Harbor" parent="World" instance=ExtResource("6_harbor")]
 position = Vector2(1038, 342)
 
+[node name="SeaClip" type="Control" parent="World"]
+clip_contents = true
+layout_mode = 3
+anchors_preset = 0
+offset_left = 24.0
+offset_top = 116.0
+offset_right = 1128.0
+offset_bottom = 568.0
+mouse_filter = 2
+
+[node name="Whirlpools" type="Node2D" parent="World/SeaClip"]
+position = Vector2(-24, -116)
+
 [node name="Rocks" type="Node2D" parent="World"]
 
 [node name="ReefEast" parent="World/Rocks" instance=ExtResource("7_rock")]

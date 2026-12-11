@@ -17,10 +17,6 @@ People are drowning around your lighthouse. Sweep the beam across the dark water
 
 Made with Godot 4.7.2 for the course *Game Production and Management* at the University of Bamberg, WS 2026/27.
 
-## Play
-
-The public game page is **<https://sinamoghtaderfar.itch.io/one-last-light>** (browser, keyboard and mouse).
-
 > [!NOTE]
 > The itch.io build is older than this repository. It has the ten-level campaign in the earlier look, without the illustrated artwork, whirlpools, engine damage or random rock layouts. To play the version described here, [run the project locally](#run-locally).
 
@@ -231,8 +227,6 @@ Levels are data. Each `level_N.tres` sets its survivors, lives, darkness, flares
 The campaign, shop, whirlpools, engine damage, random layouts and oxygen balance are merged into `main`. The game is still in development. It has no save files and no sound yet, and the itch.io build has not been updated to this version.
 
 ## Credits
-
-- **Development:** Sina Moghtader Far ([sinamoghtaderfar](https://github.com/sinamoghtaderfar)), for *Game Production and Management*, University of Bamberg, WS 2026/27.
 - **Artwork:** the game's illustrations and the whirlpool and oxygen tank art were supplied by the project's designer. The original files are in `art_source/`.
 - **Engine:** [Godot Engine](https://godotengine.org) 4.7.2, MIT license.
 - **Font:** Godot's default font. The design's Aribau Rounded font is a trial version licensed for evaluation only, so it is not included.

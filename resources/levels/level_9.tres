@@ -72,5 +72,5 @@ air_scale = 0.84
 whirlpool_count = 2
 route_air_share = 0.29
 engine_damage = true
-whirlpool_fallback = PackedVector2Array(850, 205, 270, 375)
+whirlpool_fallback = PackedVector2Array(560, 210, 800, 330)
 whirlpool_strength = 0.95

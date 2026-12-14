@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . --fixed-fps 60 --script res://tests/balance_suite.gd
-## Balance proof for the ten levels. A bot steers the real boat with the movement actions along
+## Balance proof for the fifteen levels. A bot steers the real boat with the movement actions along
 ## collision-free routes, aims the beam, presses E and unloads, exactly like a player. The route is
 ## the best plan from LevelPlanner for the level's real oxygen budgets. Every upgrade state a
 ## player can actually reach is played, including the ones that skip every purchase.
@@ -8,29 +8,33 @@ extends SceneTree
 const KEYS := ["move_left", "move_right", "move_up", "move_down"]
 const LAYOUT_SEEDS := [11, 22, 33, 44, 55]
 ## Upgrade states reachable through the campaign's shop: [capacity, speed level, how the player got
-## there, dinghy owned]. Boat Capacity opens for Level 3, Boat Engine for 4, the Oxygen Boost for 5,
-## Lighthouse Power for 6 and the Rescue Dinghy for 7; after that a tier needs only the one before it
-## and the points. With a perfect campaign (400 points before Level 3, 600 before 4, 800 before 5,
-## 1000 before 6, 1300 before 7, 1600 before 8) that means: capacity 3 (750) and engine level 2
-## (700) from Level 5, both engine tiers with the first seat (1000) from 6, capacity 3 with engine 1
-## (1050) from 7, everything for the boat (1450) from 8. Light upgrades and the boost do not change the
-## bot's route, so they are not separate runs.
+## there, dinghy owned]. Boat Capacity opens for Level 3 (450, then 700), Boat Engine for 5 (450, then
+## 650) and the Rescue Dinghy for 9 (900); a tier needs only the one before it and the points. A
+## perfect campaign has 400 points before Level 3, 600 before 4, 800 before 5, 1000 before 6, 1300
+## before 7, 1600 before 8, 1900 before 9, 2200 before 10, 2500 before 11, 2820 before 12, 3160
+## before 13, 3520 before 14 and 3900 before 15. So: no upgrade for Level 3, the first seat from 4,
+## the first engine tier from 5, both together from 6, either at MAX LEVEL from 7, everything for the
+## boat (2250) from 11. Light upgrades and the boost do not change the bot's route, so they are not
+## separate runs.
 const CONFIGS := {
 	1: [],
 	2: [],
-	3: [[2, 0, "Boat Capacity 1/2", false]],
-	4: [[2, 0, "Boat Capacity 1/2", false], [1, 1, "Boat Engine 1/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
-	5: [[1, 1, "Boat Engine 1/2 only", false], [2, 0, "Boat Capacity 1/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false],
-		[3, 0, "Boat Capacity 2/2 only", false], [1, 2, "Boat Engine 2/2 only", false]],
-	6: [[2, 0, "Boat Capacity 1/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false], [3, 0, "Boat Capacity 2/2 only", false],
-		[2, 2, "Capacity 1/2 and Engine 2/2", false]],
-	7: [[1, 0, "Rescue Dinghy only", true], [2, 1, "Capacity 1/2, Engine 1/2 and Dinghy", true], [3, 1, "Capacity 2/2 and Engine 1/2", false]],
-	8: [[1, 2, "Boat Engine 2/2 only", false], [2, 2, "Capacity 1/2 and Engine 2/2", false], [3, 2, "Capacity 2/2 and Engine 2/2", false]],
-	9: [[3, 0, "Boat Capacity 2/2 only", false], [3, 2, "Capacity 2/2 and Engine 2/2", false], [2, 1, "Capacity 1/2 and Engine 1/2", true]],
-	10: [[3, 2, "every boat upgrade", true], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
+	3: [],
+	4: [[2, 0, "Boat Capacity 1/2", false]],
+	5: [[2, 0, "Boat Capacity 1/2 only", false], [1, 1, "Boat Engine 1/2 only", false]],
+	6: [[2, 0, "Boat Capacity 1/2 only", false], [1, 1, "Boat Engine 1/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
+	7: [[3, 0, "Boat Capacity 2/2 only", false], [1, 2, "Boat Engine 2/2 only", false], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
+	8: [[3, 1, "Capacity 2/2 and Engine 1/2", false], [2, 2, "Capacity 1/2 and Engine 2/2", false], [3, 0, "Boat Capacity 2/2 only", false]],
+	9: [[1, 0, "Rescue Dinghy only", true], [2, 1, "Capacity 1/2, Engine 1/2 and Dinghy", true], [3, 1, "Capacity 2/2 and Engine 1/2", false]],
+	10: [[3, 1, "Capacity 2/2 and Engine 1/2", false], [2, 2, "Capacity 1/2 and Engine 2/2", false]],
+	11: [[3, 2, "every boat upgrade", false], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
+	12: [[3, 2, "every boat upgrade", false], [3, 1, "Capacity 2/2 and Engine 1/2", false]],
+	13: [[3, 2, "every boat upgrade", false], [3, 1, "Capacity 2/2 and Engine 1/2", false]],
+	14: [[3, 2, "every boat upgrade", true], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
+	15: [[3, 2, "every boat upgrade", true], [2, 1, "Capacity 1/2 and Engine 1/2", false]],
 }
 ## Survivors per level, last signal included.
-const EXPECTED_COUNTS := [2, 3, 4, 5, 6, 6, 7, 7, 8, 8]
+const EXPECTED_COUNTS := [2, 3, 4, 5, 6, 6, 7, 7, 8, 8, 8, 8, 8, 8, 8]
 ## Planner assumptions that a person cannot beat: a pause to read the timers before every trip.
 const DECISION_SECONDS := 3.0
 const HARBOR_GATE_OFFSET := Vector2(-38, 0)
@@ -67,11 +71,13 @@ var steer_phase := 0.0
 var dinghy_on := false
 var only_level := 0
 var dinghy_rescues := 0
+## Levels on which at least one bot run earned three stars.
+var three_star_levels := {}
 var plan_order: Array = []
 ## Level number -> seeded no-upgrade layouts in which "nearest first" would cost a star.
 var priority_decisions: Dictionary = {}
 var hold_frames_left := 0
-## Rock hits that damaged the engine in the current run (Levels 8-10).
+## Rock hits that damaged the engine in the current run (Levels 8-15).
 var engine_hits := 0
 var held_angle := 0.0
 
@@ -91,7 +97,7 @@ func _run() -> void:
 	await physics_frame
 	manager = main.get("manager")
 	boat = manager.boat
-	# Levels 8-10: a rock grazed hard enough damages the engine. The bot should never do that by
+	# Levels 8-15: a rock grazed hard enough damages the engine. The bot should never do that by
 	# accident; if it does, the log says when (the slower boat then explains a tight pickup).
 	boat.rock_hit.connect(func(impact: float) -> void: print("  rock hit at %.0f px/s into the rock (boat speed %.0f)" % [impact, boat.velocity.length()]))
 	manager.engine_damaged.connect(func() -> void:
@@ -127,7 +133,7 @@ func _run() -> void:
 
 ## Geometry and rules every level must satisfy before any bot plays it.
 func _check_level_data() -> void:
-	_expect(manager.levels.size() == 10, "The campaign has exactly ten levels")
+	_expect(manager.levels.size() == 15, "The campaign has exactly fifteen levels")
 	var expected_counts := EXPECTED_COUNTS
 	for index in range(manager.levels.size()):
 		var level := manager.levels[index]
@@ -175,7 +181,7 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 	# Test fixture: the upgrade state the player reached, granted without spending points.
 	manager.economy.levels["capacity"] = capacity - manager.economy.starting_capacity
 	manager.economy.levels["engine"] = speed_level
-	if use_dinghy and level.level_number == 7: # elsewhere the bot may find nobody in reach
+	if use_dinghy and level.level_number == 9: # elsewhere the bot may find nobody in reach
 		manager.economy.levels["dinghy"] = 1
 	dinghy_on = use_dinghy
 	manager.load_level(level_index)
@@ -253,11 +259,17 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 	if level.engine_damage:
 		_expect(engine_hits == 0, "%s: sailing its planned routes, the careful bot never damages the engine on a rock (%d)" % [description, engine_hits])
 	_expect(manager.elapsed_time < level.time_limit * 0.6, "%s: and finishes with at least 40%% of the clock to spare (%.0f s used)" % [description, manager.elapsed_time])
-	if use_dinghy and level.level_number == 7: # elsewhere the bot may find nobody in reach
+	if use_dinghy and level.level_number == 9: # elsewhere the bot may find nobody in reach
 		_expect(dinghy_rescues > 0, "%s: the Rescue Dinghy brought at least one survivor home (%d)" % [description, dinghy_rescues])
-	_expect(tightest_reserve >= 8.0, "%s: no survivor is picked up with under 8 s of oxygen left (tightest %.1f s)" % [description, tightest_reserve])
+	# From Level 5 on the shorter air is meant to bite: every survivor still makes it home, but the
+	# margin is thinner and three stars may need an upgrade or a luckier sea.
+	var margin := 8.0 if level.level_number <= 4 else 2.0
+	_expect(tightest_reserve >= margin, "%s: no survivor is picked up with under %.0f s of oxygen left (tightest %.1f s)" % [description, margin, tightest_reserve])
 	_expect(manager.level_stars >= 2, "%s: nobody drowned, so the rating is at least two stars (%d)" % [description, manager.level_stars])
-	_expect(manager.level_stars == 3, "%s: careful play earns all three stars (nobody reached the red zone)" % description)
+	if manager.level_stars == 3:
+		three_star_levels[level.level_number] = true
+	if level.level_number <= 4:
+		_expect(manager.level_stars == 3, "%s: careful play earns all three stars (nobody reached the red zone)" % description)
 	print("RATING %s: %d stars (planned smallest air share at pickup %.0f%%)" % [description, manager.level_stars, plan["min_ratio"] * 100.0])
 
 
@@ -441,6 +453,9 @@ func _finish() -> void:
 		if level.air_order == LevelDefinition.AirOrder.MOST_URGENT_FIRST and (only_level == 0 or only_level == level.level_number):
 			var count: int = priority_decisions.get(level.level_number, 0)
 			_expect(count >= 2, "Level %d: in %d of %d seeded layouts nearest-first would let someone reach the red zone, so the rescue order is a real decision" % [level.level_number, count, LAYOUT_SEEDS.size()])
+	for level in manager.levels:
+		if only_level == 0 or only_level == level.level_number:
+			_expect(three_star_levels.has(level.level_number), "Level %d: three stars stay possible (at least one run earned them)" % level.level_number)
 	print("BALANCE SUITE: %d/%d checks passed" % [checks - failures.size(), checks])
 	if is_instance_valid(main):
 		main.queue_free()

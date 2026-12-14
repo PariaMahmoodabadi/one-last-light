@@ -64,5 +64,5 @@ reward_scale = 1.5
 air_scale = 0.76
 whirlpool_count = 2
 route_air_share = 0.37
-whirlpool_fallback = PackedVector2Array(110, 335, 850, 205)
+whirlpool_fallback = PackedVector2Array(280, 470, 850, 205)
 whirlpool_strength = 0.85

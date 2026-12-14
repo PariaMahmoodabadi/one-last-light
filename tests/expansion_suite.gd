@@ -296,9 +296,9 @@ func _check_flares() -> void:
 
 
 func _check_last_signal() -> void:
-	await _start_level(10)
+	await _start_level(15)
 	var last := manager.survivors[7]
-	_expect(manager.level.survivors[7].last_signal and last.state == Survivor.State.DORMANT and not last.visible, "Level 10: the last survivor is not in the water at the start")
+	_expect(manager.level.survivors[7].last_signal and last.state == Survivor.State.DORMANT and not last.visible, "Level 15: the last survivor is not in the water at the start")
 	_expect(manager.revealed_total() == 7 and manager.revealed_required() == 5 and (main.get("_progress") as RescueProgress).total == 7 or manager.revealed_total() == 7,
 		"The progress bar counts the seven survivors in the water")
 	main.call("_refresh_hud")
@@ -323,8 +323,10 @@ func _check_last_signal() -> void:
 	boat.global_position = harbor.global_position
 	manager._process(DT)
 	_expect(last.state == Survivor.State.ACTIVE and (main.get("_banner_label") as Label).text.begins_with("ONE LAST SIGNAL!"), "Then the last signal goes up, with a banner")
-	var expected := SurvivorLayout.fit_signal_air(45.0, harbor.global_position, last.global_position, harbor.global_position, boat.base_speed, manager.level.search_seconds)
-	_expect(is_equal_approx(last.oxygen_duration, expected) and last.oxygen_duration >= 45.0, "Its air is fitted to the trip from where the boat is (%.0f s)" % last.oxygen_duration)
+	# Fitted like every survivor's air, then shortened by the level's air scale (less air from Level 3).
+	var expected := manager.scaled_air(SurvivorLayout.fit_signal_air(45.0, harbor.global_position, last.global_position, harbor.global_position, boat.base_speed, manager.level.search_seconds))
+	_expect(is_equal_approx(last.oxygen_duration, expected) and last.oxygen_duration >= manager.scaled_air(45.0),
+		"Its air is fitted to the trip from where the boat is, at this level's air scale (%.0f s)" % last.oxygen_duration)
 	main.call("_refresh_hud")
 	_expect((main.get("_progress") as RescueProgress).total == 8 and (main.get("_progress") as RescueProgress).required == 6, "The bar grows to 8, with 6 needed")
 	_lose(last)
@@ -355,6 +357,11 @@ func _check_dinghy() -> void:
 	for whirlpool in manager.whirlpools:
 		whirlpool.visible = false
 	dinghy.router.set_keep_out([])
+	# (fixture) The dinghy now sets out on its own for anyone in reach. Everyone else waits far
+	# from the harbor, so only the survivors this section moves into reach are fetched.
+	for k in range(2, manager.survivors.size()):
+		manager.survivors[k].position = Vector2(110 + 40 * k, 170)
+	dinghy.reset()
 	_expect(dinghy.visible and dinghy.is_docked() and dinghy.global_position.distance_to(harbor.global_position) < harbor.safe_radius, "Owned: the dinghy waits in the harbor")
 	for person in manager.survivors:
 		person.oxygen_remaining = 400.0 # (fixture) nobody drowns while the dinghy is timed
@@ -363,8 +370,8 @@ func _check_dinghy() -> void:
 	# A near spot and a far spot for two survivors (open water, on either side of the reefs).
 	var near := manager.survivors[0]
 	var far := manager.survivors[1]
-	near.position = Vector2(820, 520)
 	far.position = Vector2(150, 200)
+	near.position = Vector2(820, 520) # (no frame passes before the click below sends the dinghy)
 	_expect(manager.dinghy_refusal(near) == "unseen", "A survivor the beam has not lit cannot be chosen")
 	near.discover()
 	far.discover()
@@ -418,11 +425,11 @@ func _check_dinghy() -> void:
 
 
 func _check_shop_progression() -> void:
-	# Each first win from Level 2 to Level 6 opens exactly one new upgrade; Levels 7-9 open none (their
-	# tiers are already in the shop) and must not announce anything.
+	# A first win announces exactly the upgrades that open for the next level (Level 2: the shop,
+	# 4: the engine, 6: the light, 8: the dinghy); every other first win announces nothing.
 	var all_one := true
 	var quiet_later := true
-	for number in range(2, 10):
+	for number in range(2, 15):
 		await _boot()
 		_open_through(number)
 		manager.load_level(number - 1)
@@ -435,17 +442,21 @@ func _check_shop_progression() -> void:
 			main.call("_on_first_mouse_move")
 		while main.get("_boat_delay") >= 0.0 or main.get("_late_arrival") == true:
 			main.call("_advance_late_arrival", DT)
+		if main.get("_showcase_active") == true:
+			main.call("_end_showcase", true)
 		_deliver_everyone()
 		var expected := ShopCatalog.unlocking_at(number + 1)
-		if number >= 7:
-			quiet_later = quiet_later and expected.is_empty() and manager.unlocked_items.is_empty() and _menu_node("UnlockPanel") == null \
+		if expected.is_empty():
+			quiet_later = quiet_later and manager.unlocked_items.is_empty() and _menu_node("UnlockPanel") == null \
 				and not _menu_contains("NEW IN THE SHOP") and manager.level_first_clear
 			continue
-		all_one = all_one and expected.size() == 1 and manager.unlocked_items == expected and _menu_node("UnlockPanel") != null
+		all_one = all_one and manager.unlocked_items == expected and _menu_node("UnlockPanel") != null
 		var title := (_menu_node("UnlockTitle") as Label).text if _menu_node("UnlockTitle") != null else ""
 		all_one = all_one and title == ("SHOP UNLOCKED!" if number == 2 else "NEW IN THE SHOP") and _menu_contains(ShopCatalog.title_of(expected[0]))
-	_expect(all_one, "Every first win of Levels 2-6 announces exactly one newly opened upgrade (Level 2: SHOP UNLOCKED!)")
-	_expect(quiet_later, "The first wins of Levels 7-9 announce nothing: no standalone cards appear after Level 7")
+		if not all_one:
+			print("  (Level %d announced %s, expected %s, title \"%s\")" % [number, str(manager.unlocked_items), str(expected), title])
+	_expect(all_one, "The first wins of Levels 2, 4, 6 and 8 announce what just opened (Level 2: SHOP UNLOCKED!)")
+	_expect(quiet_later, "Every other first win announces nothing: no standalone cards")
 	await _boot()
 	await _start_level(1)
 	_deliver_everyone()
@@ -465,7 +476,7 @@ func _check_shop_progression() -> void:
 	_press("ShopTourNext")
 	_press("ShopTourGotIt")
 	_press("BuyButton_capacity")
-	_expect(economy.level_of("capacity") == 1 and economy.points == 200 and boat.capacity == 2, "Buying from the map works (300 points, two seats)")
+	_expect(economy.level_of("capacity") == 1 and economy.points == 50 and boat.capacity == 2, "Buying from the map works (450 points, two seats)")
 	_press("ShopBack")
 	_expect(_menu_node("LevelGrid") != null, "BACK returns to the map")
 	manager.load_level(2)
@@ -495,7 +506,7 @@ func _check_upgrade_effects() -> void:
 		var points_before := economy.points
 		_expect(not manager.buy(id) and economy.points == points_before and economy.status(id, 10) in ["max", "owned", "ready"],
 			"%s cannot be bought past its last tier, and the refusal costs nothing" % ShopCatalog.title_of(id))
-	_expect(economy.points == 5000 - 2950 and ShopCatalog.total_cost() == 2950, "Every tier together costs 2950 Light Points")
+	_expect(economy.points == 5000 - 4550 and ShopCatalog.total_cost() == 4550, "Every tier together costs 4550 Light Points")
 	_expect(boat.capacity == 3 and is_equal_approx(boat.speed_multiplier, 1.36) and lighthouse.light_level == 2 and manager.dinghy.enabled and economy.has_boost,
 		"Effects: 3 seats, +36% speed, beam level 2, the dinghy and the boost")
 	manager.load_level(9) # Level 10, pitch dark at the end of its ramp
@@ -512,7 +523,7 @@ func _check_rewards_and_replay() -> void:
 	late.oxygen_remaining = late.critical_seconds() - 0.5
 	_deliver_everyone()
 	_expect(manager.level_stars == 1 and manager.level_points == 75 and manager.level_previous_best == 0, "Level 6 with one star pays 75")
-	_expect(manager.level_first_clear and manager.unlocked_items == ["dinghy"], "Its first win unlocks the Rescue Dinghy")
+	_expect(manager.level_first_clear and manager.unlocked_items == ["light"], "Its first win unlocks Lighthouse Power")
 	main.call("_begin_level_intro")
 	var guard := 0
 	while main.get("_intro_active") == true and guard < 400:
@@ -547,6 +558,8 @@ func _check_presentation() -> void:
 	while main.get("_intro_active") == true and guard < 400:
 		main.call("_advance_intro", DT)
 		guard += 1
+	if main.get("_showcase_active") == true: # (fixture) skip the new mechanic's teaching moment
+		main.call("_end_showcase", true)
 	main.call("_advance_title_card", 1.0)
 	_expect(card.visible and card.modulate.a > 0.75, "It stays readable for a moment after GO (see-through once play runs)")
 	main.call("_advance_title_card", 3.0)
@@ -566,6 +579,7 @@ func _check_presentation() -> void:
 	await _boot()
 	economy.levels["dinghy"] = 1
 	economy.unshown.append("dinghy")
+	main.set("_taught", {"air": true, "whirlpool": true, "engine": true, "boost": true, "dark": true, "flares": true, "night": true}) # (fixture) the mechanics were taught before
 	_open_through(7)
 	manager.load_level(6)
 	main.call("_begin_level_intro")
@@ -595,13 +609,13 @@ func _check_map_and_finale() -> void:
 	await process_frame
 	var panel := (main.get("_menu") as Control).get_child(1).get_child(0) as Control
 	var screen := Rect2(Vector2.ZERO, Vector2(1152, 648))
-	_expect(screen.encloses(panel.get_global_rect()), "The ten-card level map fits on the 1152 x 648 screen (%s)" % str(panel.get_global_rect()))
-	_expect(_menu_node("LevelCard_10").find_child("*", true, false) != null and _menu_contains("FINALE"), "Level 10's card is marked FINALE")
+	_expect(screen.encloses(panel.get_global_rect()), "The fifteen-card level map fits on the 1152 x 648 screen (%s)" % str(panel.get_global_rect()))
+	_expect(_menu_node("LevelCard_15").find_child("*", true, false) != null and _menu_contains("FINALE"), "Level 15's card is marked FINALE")
 	# Win everything perfectly up to the finale.
-	for number in range(1, 10):
+	for number in range(1, 15):
 		economy.best_stars[number] = 3
 	economy.total_points_earned = 0
-	await _start_level(10)
+	await _start_level(15)
 	_deliver_everyone()
 	_expect(main.get("_finale_time") >= 0.0 and (main.get("_finale_panel") as Control).visible, "The finale starts after the last delivery")
 	_expect(not (main.get("_banner") as Panel).visible and not (main.get("_title_card") as Panel).visible, "No banner or title card is left over the finale")
@@ -611,10 +625,10 @@ func _check_map_and_finale() -> void:
 	main.call("_advance_finale", 1.6)
 	_expect(main.get("_dawn") > 0.5, "Dawn colours the water")
 	main.call("_advance_finale", 2.0)
-	_expect(main.get("_finale_time") < 0.0 and _menu_contains("ALL TEN LEVELS COMPLETE"), "After five seconds the campaign summary opens")
+	_expect(main.get("_finale_time") < 0.0 and _menu_contains("ALL FIFTEEN LEVELS COMPLETE"), "After five seconds the campaign summary opens")
 	var ribbon := _menu_node("CampaignRibbon") as CampaignRibbon
-	_expect(ribbon != null and ribbon.stars.size() == 10 and ribbon.stars[9] == 3, "The summary shows a badge with the best stars for each of the ten levels")
-	_expect(_menu_contains("Perfect levels (three stars): 10 of 10") and _menu_contains("A flawless campaign!"), "and celebrates a flawless campaign")
+	_expect(ribbon != null and ribbon.stars.size() == 15 and ribbon.stars[14] == 3, "The summary shows a badge with the best stars for each of the fifteen levels")
+	_expect(_menu_contains("Perfect levels (three stars): 15 of 15") and _menu_contains("A flawless campaign!"), "and celebrates a flawless campaign")
 	await process_frame
 	await process_frame
 	panel = (main.get("_menu") as Control).get_child(1).get_child(0) as Control

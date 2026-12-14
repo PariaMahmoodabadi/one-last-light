@@ -1,5 +1,5 @@
 extends SceneTree
-## godot --headless --path . --fixed-fps 60 --script res://tests/tools/boost_challenge_search.gd -- <level> [seeds]
+## godot --headless --path . --fixed-fps 60 --script res://tests/tools/boost_challenge_search.gd -- <level> [seeds] [first seed]
 ## Finds seeded layouts where the Oxygen Boost decides three stars for a starting boat that rescues
 ## "nearest first" (one per trip). Candidates from the planner are confirmed by playing them with
 ## RescueBot (keys and E on the real scene): without the boost someone is picked up in the red and
@@ -29,8 +29,9 @@ func _run() -> void:
 	var arguments := OS.get_cmdline_user_args()
 	var number := int(arguments[0]) if arguments.size() > 0 else 6
 	var seeds := int(arguments[1]) if arguments.size() > 1 else 200
+	var first := int(arguments[2]) if arguments.size() > 2 else 1
 	var found := 0
-	for layout_seed in range(1, seeds + 1):
+	for layout_seed in range(first, first + seeds):
 		main.call("_leave_level")
 		manager.economy.reset_campaign()
 		manager.load_level(number - 1)

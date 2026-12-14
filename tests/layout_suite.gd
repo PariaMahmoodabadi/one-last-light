@@ -6,11 +6,12 @@ extends SceneTree
 ##     colliders = art, geometry, collision-free routes around every pull, oxygen on real routes)
 ##     plus the counts and the source directly. Seeds 11, 44 and 55 are among them.
 ##  2. Same seed, same layout; different seeds, really different layouts (not a few pixels).
-##  3. Defect 1 (Phase 2): Level 10 always has exactly three live, drawn, pulling whirlpools.
-##  4. Defect 2 (Phase 2): the Level 3 tip never covers a survivor, an AIR readout, a red marker,
-##     the island, the harbor, the HUD or the chart's edge, in SEEDS layouts and three states.
-##  5. A new layout on the first start, a manual retry, a replay and the restart after a sinking
-##     (which costs exactly one life); physics follows the new rocks (no stale colliders).
+##  3. Defect 1 (Phase 2): Level 10 always has all its (two) live, drawn, pulling whirlpools.
+##  4. Defect 2 (Phase 2): the whirlpool tip (Level 5, where whirlpools start) never covers a
+##     survivor, an AIR readout, a red marker, the island, the harbor, the HUD or the chart's edge,
+##     in SEEDS layouts and three states.
+##  5. A new layout on the first start, a manual retry and a replay; a whirlpool only sends the
+##     boat back to the pier (same sea, no life for an empty boat); physics follows the new rocks.
 ##  6. The Rescue Dinghy steers around this attempt's rocks.
 ## Fixtures are marked "(fixture)".
 
@@ -46,7 +47,7 @@ func _run() -> void:
 # --- 0. Parameters -------------------------------------------------------------------------------
 
 func _check_level_parameters() -> void:
-	var whirlpools := [0, 0, 1, 1, 1, 2, 2, 2, 3, 3]
+	var whirlpools := [0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
 	for index in range(manager.levels.size()):
 		var level := manager.levels[index]
 		_expect(level.rock_count == 8, "Level %d keeps its eight rocks" % level.level_number)
@@ -124,7 +125,9 @@ func _check_diversity(label: String, layouts: Array) -> void:
 			if shift < 10.0:
 				close += 1 # A lone whirlpool can land near the last one by chance, rarely.
 		moved /= layouts.size() - 1
-		_expect(moved >= 60.0 and close <= ceili((layouts.size() - 1) * 0.02), "%s: %s move %.0f px on average between seeds; %d of %d seed pairs within 10 px" % [label, part, moved, close, layouts.size() - 1])
+		# Eight survivors share the chart more tightly, so each has less room to move between seeds.
+		var least := 50.0 if part == "survivors" and (layouts[0][part] as Array).size() >= 8 else 60.0
+		_expect(moved >= least and close <= ceili((layouts.size() - 1) * 0.02), "%s: %s move %.0f px on average between seeds; %d of %d seed pairs within 10 px" % [label, part, moved, close, layouts.size() - 1])
 
 
 ## Mean distance from each item of a to the nearest item of b.
@@ -155,17 +158,18 @@ func _layout(source: RescueGameManager) -> Dictionary:
 	return {"rocks": rocks, "shapes": shapes, "survivors": people, "air": air, "whirlpools": pools}
 
 
-# --- 3. Defect 1: Level 10 always has its three whirlpools ---------------------------------------
+# --- 3. Defect 1: Level 10 always has all its whirlpools -----------------------------------------
 
 func _check_level_ten_whirlpools() -> void:
 	manager.load_level(9)
+	var want := manager.level.whirlpool_count
 	var seeds: Array = range(1, SEEDS + 1)
 	var bad: Array[String] = []
 	for layout_seed in seeds:
 		manager.next_layout_seed = layout_seed
 		manager.prepare_round()
 		var pools := manager.active_whirlpools()
-		var ok := pools.size() == 3 and manager.whirlpools.size() == 3 and manager.whirlpool_root.get_child_count() == 3 \
+		var ok := pools.size() == want and manager.whirlpools.size() == want and manager.whirlpool_root.get_child_count() == want \
 			and manager.hazard_layout_source == "random"
 		for pool in manager.whirlpools:
 			# A live node, drawn, running, and its pull registered with the boat and centred on its art.
@@ -177,15 +181,15 @@ func _check_level_ten_whirlpools() -> void:
 				ok = ok and pull.dot(pool.global_position - probe) > 0.0
 			ok = ok and (pool.current_at(pool.global_position + Vector2(pool.outer_radius() + 5.0, 0)).length() < 0.5)
 		var keep_out := WhirlpoolLayout.route_keep_out(pools)
-		ok = ok and keep_out.size() == 3 and manager.dinghy.router.keep_out().size() == 3
+		ok = ok and keep_out.size() == want and manager.dinghy.router.keep_out().size() == want
 		if not ok:
 			bad.append(str(layout_seed))
-	_expect(bad.is_empty(), "Level 10: in all %d seeded layouts (11, 44 and 55 among them) exactly three whirlpools are live, drawn, pulling towards their drawn centres and kept out of by every route (failed: %s)" % [seeds.size(), str(bad)])
+	_expect(bad.is_empty(), "Level 10: in all %d seeded layouts (11, 44 and 55 among them) all %d whirlpools are live, drawn, pulling towards their drawn centres and kept out of by every route (failed: %s)" % [seeds.size(), want, str(bad)])
 	var source := FileAccess.get_file_as_string("res://scripts/game_manager.gd")
 	_expect(not source.contains("\"reduced\""), "The two-whirlpool \"reduced\" mode is gone from the game manager")
 
 
-# --- 4. Defect 2: the Level 3 tip covers nothing -------------------------------------------------
+# --- 4. Defect 2: the whirlpool tip (Level 5) covers nothing --------------------------------------
 
 func _check_level_three_tip() -> void:
 	var overlaps: Array[String] = []
@@ -193,7 +197,7 @@ func _check_level_three_tip() -> void:
 	for layout_seed in range(1, SEEDS + 1):
 		for state in ["start", "all found", "all found, red"]:
 			main.call("_leave_level")
-			manager.load_level(2)
+			manager.load_level(4)
 			manager.next_layout_seed = layout_seed
 			manager.start_round()
 			if state != "start":
@@ -216,12 +220,12 @@ func _check_level_three_tip() -> void:
 			if not SurvivorLayout.SEA.encloses(rect):
 				overlaps.append("seed %d (%s): off the chart" % [layout_seed, state])
 			main.call("_hide_whirlpool_tip")
-	_expect(shown == SEEDS * 3, "Level 3: the tip is shown in all %d layouts and states (%d), never hidden or postponed" % [SEEDS * 3, shown])
-	_expect(overlaps.is_empty(), "Level 3: in %d layouts x 3 states the tip's whole panel covers no survivor, AIR readout, red marker, island, tower, label, harbor, HUD bar or banner, and stays on the chart %s" % [SEEDS, str(overlaps.slice(0, 6))])
-	_expect(int(main.get("whirlpool_tip_deferrals")) == 0, "Level 3: the tip never had to wait for room")
+	_expect(shown == SEEDS * 3, "Level 5: the tip is shown in all %d layouts and states (%d), never hidden or postponed" % [SEEDS * 3, shown])
+	_expect(overlaps.is_empty(), "Level 5: in %d layouts x 3 states the tip's whole panel covers no survivor, AIR readout, red marker, island, tower, label, harbor, HUD bar or banner, and stays on the chart %s" % [SEEDS, str(overlaps.slice(0, 6))])
+	_expect(int(main.get("whirlpool_tip_deferrals")) == 0, "Level 5: the tip never had to wait for room")
 	# It lets the mouse through (beam aim, dinghy clicks) and pauses with the game.
 	main.call("_leave_level")
-	manager.load_level(2)
+	manager.load_level(4)
 	manager.next_layout_seed = 3
 	manager.start_round()
 	main.call("_show_whirlpool_tip")
@@ -229,14 +233,14 @@ func _check_level_three_tip() -> void:
 	var transparent := tip.mouse_filter == Control.MOUSE_FILTER_IGNORE
 	for child in tip.find_children("*", "Control", true, false):
 		transparent = transparent and (child as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE
-	_expect(transparent, "Level 3: the tip and everything in it let the mouse through to the beam and the dinghy")
+	_expect(transparent, "Level 5: the tip and everything in it let the mouse through to the beam and the dinghy")
 	var before: float = main.get("_whirlpool_tip_time")
 	main.call("_toggle_pause")
 	for frame in range(30):
 		await process_frame
 	var during: float = main.get("_whirlpool_tip_time")
 	main.call("_toggle_pause")
-	_expect(is_equal_approx(before, during), "Level 3: the tip's reading time stands still while paused")
+	_expect(is_equal_approx(before, during), "Level 5: the tip's reading time stands still while paused")
 	main.call("_hide_whirlpool_tip")
 
 
@@ -264,7 +268,7 @@ func _tip_must_avoid() -> Array:
 func _check_lifecycle() -> void:
 	main.call("_leave_level")
 	manager.economy.reset_campaign()
-	manager.load_level(8) # Level 9: rocks, three whirlpools
+	manager.load_level(8) # Level 9: rocks, two whirlpools
 	main.set("_briefing_seen", true)
 	var seen := {}
 	main.call("_begin_level_intro")
@@ -292,22 +296,24 @@ func _check_lifecycle() -> void:
 	main.call("_select_level", 9)
 	await _finish_intro()
 	seen["replay from the map"] = [manager.layout_seed, str(_layout(manager)["rocks"])]
-	# The automatic restart after a sinking: one life, and a new sea.
+	# A whirlpool only sends the (empty) boat back to the pier: no life lost, the same sea.
 	var lives: int = main.call("lives_left")
+	var sea_before: Array = [manager.layout_seed, str(_layout(manager)["rocks"])]
 	var pool: Whirlpool = manager.active_whirlpools()[0]
 	boat.global_position = pool.global_position + Vector2(18, 0) # (fixture) into the eye
 	boat.velocity = Vector2.ZERO
 	await _until(func() -> bool: return manager.sinking, 4.0)
 	await _until(func() -> bool: return not manager.sinking and manager.round_active, 25.0)
-	_expect(manager.accidents == 1 and int(main.call("lives_left")) == lives - 1, "The sinking cost exactly one life (%d -> %d)" % [lives, main.call("lives_left")])
-	seen["restart after sinking"] = [manager.layout_seed, str(_layout(manager)["rocks"])]
-	_expect(manager.layout_problems.is_empty() and LayoutValidator.check(manager).is_empty(), "The restart's new layout is valid")
+	_expect(int(main.call("lives_left")) == lives and boat.global_position.distance_to(manager.boat_spawn) < 1.0,
+		"The empty boat caught by a whirlpool is back at the pier, no life lost (%d -> %d)" % [lives, main.call("lives_left")])
+	_expect(sea_before == [manager.layout_seed, str(_layout(manager)["rocks"])] and manager.layout_problems.is_empty() and LayoutValidator.check(manager).is_empty(),
+		"The level goes on in the same, valid sea (no restart)")
 	var seeds := {}
 	var rocks := {}
 	for key in seen:
 		seeds[seen[key][0]] = true
 		rocks[seen[key][1]] = true
-	_expect(seeds.size() == 4 and rocks.size() == 4, "A new seed and new rocks on the first start, the retry, the replay and the restart after a sinking %s" % str(seen.keys()))
+	_expect(seeds.size() == 3 and rocks.size() == 3, "A new seed and new rocks on the first start, the retry and the replay %s" % str(seen.keys()))
 
 
 # --- 6. The dinghy -------------------------------------------------------------------------------

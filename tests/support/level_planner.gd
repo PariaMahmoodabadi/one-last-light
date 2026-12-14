@@ -167,7 +167,7 @@ func _replay(people: Array, order: Array, cut_mask: int, capacity: int, speed: f
 	var min_reserve := INF
 	var min_ratio := INF
 	var ids: Array = []
-	var damaged := false # Sailing on a damaged engine until the next pickup.
+	var damaged := false # Sailing on a damaged engine: it stays damaged for the rest of the attempt.
 	var slow: float = damage.get("factor", 1.0)
 	for trip_index in range(trips.size()):
 		var trip: Array = trips[trip_index]
@@ -182,7 +182,6 @@ func _replay(people: Array, order: Array, cut_mask: int, capacity: int, speed: f
 			var person: Dictionary = people[person_index]
 			var pace := speed * (slow if damaged else 1.0)
 			clock += leg(here, person["position"], here_is_survivor, true) * TURN_FACTOR / pace + PICKUP_OVERHEAD
-			damaged = false # The pickup repairs the engine.
 			pickups[person["id"]] = clock
 			reserves[person["id"]] = person["oxygen"] - clock
 			min_reserve = minf(min_reserve, reserves[person["id"]])

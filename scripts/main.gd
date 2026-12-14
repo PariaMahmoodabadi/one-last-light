@@ -52,7 +52,7 @@ const BUBBLE_SIGN_GAP := 4.0
 ## Where a speech bubble starts below the boat when the space above is under a HUD panel: low enough
 ## that, risen and with its tail, it still ends just under the hull.
 const BUBBLE_BELOW_BOAT := 74.0
-const NUMBER_WORDS := ["ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN"]
+const NUMBER_WORDS := ["ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN"]
 const TUTORIAL_BODY_HEIGHT := 120.0
 const TUTORIAL_BUTTON_WIDTH := 170.0
 const ARROW_SVG := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -656,7 +656,7 @@ func _show_level_map() -> void:
 	grid.name = "LevelGrid"
 	grid.columns = 5
 	grid.add_theme_constant_override("h_separation", 11)
-	grid.add_theme_constant_override("v_separation", 11)
+	grid.add_theme_constant_override("v_separation", 11 if manager.levels.size() <= 10 else 7)
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_menu_box.add_child(grid)
 	var next := manager.highest_unlocked()
@@ -679,7 +679,8 @@ func _level_card(level: LevelDefinition, next: int) -> PanelContainer:
 	card.name = "LevelCard_%d" % number
 	# Levels-page.png: a 251 x 271 card at 0.6, stars in the middle, a pill button at the bottom.
 	# Three rows (more than ten levels) use a shorter card so the map still fits on screen.
-	card.custom_minimum_size = Vector2(151, 163) if manager.levels.size() <= 10 else Vector2(146, 124)
+	var compact := manager.levels.size() > 10
+	card.custom_minimum_size = Vector2(146, 124) if compact else Vector2(151, 163)
 	var state := "locked" if not open else ("next" if number == next and best == 0 else ("done" if best > 0 else "open"))
 	card.set_meta("state", state)
 	var style := GameArt.card_style()
@@ -693,13 +694,13 @@ func _level_card(level: LevelDefinition, next: int) -> PanelContainer:
 		margin.add_theme_constant_override("margin_" + side, 8)
 	card.add_child(margin)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 2 if compact else 4)
 	margin.add_child(box)
 	var tag_text := "NEXT" if state == "next" else ("FINALE" if level.finale else "LEVEL %d" % number)
 	var tag := _label(tag_text, 11, GameArt.STAR_YELLOW if state == "next" or level.finale else MUTED)
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(tag)
-	var number_label := _label(str(number), 24, GameArt.LIGHT if open else MUTED)
+	var number_label := _label(str(number), 20 if compact else 24, GameArt.LIGHT if open else MUTED)
 	number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(number_label)
 	var title := _label(level.title, 12, GameArt.LIGHT if open else MUTED)
@@ -711,7 +712,7 @@ func _level_card(level: LevelDefinition, next: int) -> PanelContainer:
 	row.previous_best = best
 	row.star_size = 10.0
 	row.spacing = 24.0
-	row.custom_minimum_size = Vector2(100, 20)
+	row.custom_minimum_size = Vector2(100, 16 if compact else 20)
 	box.add_child(row)
 	var info := _label("", 10, MUTED)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2637,10 +2638,11 @@ func _open_menu(width: float = MENU_WIDTH) -> void:
 	shade.color = GameArt.SHADE
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(shade)
-	# A fresh copy of the screen (game and shade) for the glass panel to blur.
+	# A fresh copy of the screen (game and shade) for the glass panel to blur. A child of the shade,
+	# so it is taken right after the shade is drawn and the menu keeps its two children.
 	var backdrop := BackBufferCopy.new()
 	backdrop.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
-	_menu.add_child(backdrop)
+	shade.add_child(backdrop)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(center)

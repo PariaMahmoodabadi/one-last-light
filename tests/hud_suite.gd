@@ -24,7 +24,7 @@ extends SceneTree
 
 const STEP := 1.0 / 60.0
 const SCREEN := Rect2(0, 0, 1152, 648)
-const LIVES := [1, 1, 2, 2, 3, 3, 3, 3, 3, 3]
+const LIVES := [1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
 ## Lines the LEVEL COMPLETE screen used to show; none of them may come back.
 const REMOVED_RESULT_TEXT := ["Finished: +1 star", "+1 star", "Nobody drowned", "air turned red", "missed", "delivered", "0 lost"]
 const REQUIRED_HUD_TEXT := ["ONE LAST LIGHT", "LEVEL 1"]
@@ -132,6 +132,8 @@ func _launch() -> void:
 	while main.get("_intro_active") == true and guard < 400:
 		main.call("_advance_intro", STEP)
 		guard += 1
+	if main.get("_showcase_active") == true: # (a new mechanic's teaching moment is skipped)
+		main.call("_end_showcase", true)
 
 
 ## Level 1-3: the first mouse move, then the 5 s wait and the 3 s sail-in, stepped by hand.
@@ -142,6 +144,8 @@ func _bring_boat_in() -> void:
 	while (main.get("_boat_delay") >= 0.0 or main.get("_late_arrival") == true) and guard < 1200:
 		main.call("_advance_late_arrival", STEP)
 		guard += 1
+	if main.get("_showcase_active") == true: # (a new mechanic's teaching moment is skipped)
+		main.call("_end_showcase", true)
 
 
 func _step_tour(seconds: float) -> void:
@@ -552,11 +556,14 @@ func _check_banner_waits_for_callout() -> void:
 	sections_done += 1
 
 
-## The LEVEL COMPLETE screen of every level that has one (Level 10 ends in the finale and the
+## The LEVEL COMPLETE screen of every level that has one (Level 15 ends in the finale and the
 ## campaign summary): what stays, what is gone, and an even stack with no empty line left behind.
+## Level 10 is left out: its last signal only appears once the others are home.
 func _check_results_screens() -> void:
 	sections_started += 1
 	for number in range(1, manager.levels.size()):
+		if manager.levels[number - 1].last_signal_count() > 0:
+			continue
 		var label := "Level %d" % number
 		manager.load_level(number - 1)
 		_launch()
@@ -969,7 +976,8 @@ func _check_bubbles_clear() -> void:
 	path = Rect2() if bubble == null else FloatingText.life_rect(bubble.text, bubble.position, true)
 	_expect(bubble != null and bubble.text == "Got you!" and bubble.tail_up and not path.intersects(banner.get_global_rect()) and TourOverlay.SEA.encloses(path) and path.position.y >= boat.global_position.y + 12.0,
 		"A pickup near the top while the banner is up: \"Got you!\" under the boat, clear of the banner, inside the chart")
-	_expect(is_equal_approx(FloatingText.DURATION, 1.4) and is_equal_approx(FloatingText.RISE_SPEED, 22.0), "Bubbles keep their 1.4 s and their rise")
+	_expect(is_equal_approx(FloatingText.DURATION, 3.0) and is_equal_approx(FloatingText.MAX_DURATION, 5.0) and is_equal_approx(FloatingText.RISE_SPEED, 9.0),
+		"Bubbles stay at least 3 s (up to 5 s for long text) and rise slowly")
 	sections_done += 1
 
 
@@ -1045,13 +1053,13 @@ func _check_boost_hint_clear() -> void:
 	_expect(button.hint_visible() and spot != BOOST_HINT_USUAL and _clear_of_readouts(spot) and not spot.intersects(button.get_global_rect()) and TourOverlay.SEA.encloses(spot),
 		"Someone in view where it would go: the hint moves (to %s), off every AIR readout and the button, inside the chart" % spot.position)
 	var held := true
-	for i in range(roundi(3.9 / STEP)):
+	for i in range(roundi(4.4 / STEP)):
 		button.advance(STEP)
 		held = held and button.hint_rect() == spot
-	_expect(held and button.hint_visible(), "It stays where it is for the whole hint (still up after 3.9 s)")
+	_expect(held and button.hint_visible(), "It stays where it is for the whole hint (still up after 4.4 s)")
 	for i in range(roundi(0.2 / STEP)):
 		button.advance(STEP)
-	_expect(not button.hint_visible(), "and goes after its 4 s, as before")
+	_expect(not button.hint_visible(), "and goes after its 4.5 s")
 	blocker.global_position = Vector2(250, 470)
 	_cross_into_red(critical)
 	spot = button.hint_rect()

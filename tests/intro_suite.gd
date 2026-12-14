@@ -401,7 +401,7 @@ func _check_activation_after_countdown() -> void:
 	_expect(is_equal_approx(boat.base_speed, 100.0) and is_equal_approx(boat.acceleration, 300.0) and is_equal_approx(boat.deceleration, 240.0)
 		and is_equal_approx(boat.turn_speed, 10.0) and is_equal_approx(boat.speed_multiplier, 1.0),
 		"Speed, acceleration, deceleration and turn rate are the normal values")
-	_expect(boat.collision_layer == 2 and boat.collision_mask == 1, "Collision layers are unchanged")
+	_expect(boat.collision_layer == 2 and boat.collision_mask == 5, "Collision layers are unchanged (rocks and the pier planks block the boat)")
 
 
 func _check_frame_rate_independence() -> void:

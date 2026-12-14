@@ -9,7 +9,7 @@ extends SceneTree
 ## The boat is steered with the real movement actions; fixtures are marked "(fixture)".
 
 const KEYS := ["move_left", "move_right", "move_up", "move_down"]
-const COUNTS := [0, 0, 1, 1, 1, 2, 2, 2, 3, 3]
+const COUNTS := [0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
 const LAYOUT_SEEDS := 30
 
 var checks: int = 0
@@ -66,12 +66,12 @@ func _check_activation() -> void:
 		_expect(level.whirlpool_count == COUNTS[index] and manager.whirlpools.size() == COUNTS[index] and manager.whirlpool_root.get_child_count() == COUNTS[index],
 			"%s has %d whirlpool(s)" % [label, COUNTS[index]])
 		_expect(boat.whirlpools.size() == COUNTS[index], "%s: the boat feels exactly those" % label)
-		_expect(level.whirlpool_intro == (index == 2), "%s: %s" % [label, "introduces the whirlpools" if index == 2 else "no whirlpool introduction"])
+		_expect(level.whirlpool_intro == (index == 4), "%s: %s" % [label, "introduces the whirlpools" if index == 4 else "no whirlpool introduction"])
 		if level.whirlpool_count > 0:
-			_expect(level.whirlpool_strength >= 0.7 and level.whirlpool_strength <= 1.0, "%s: strength %.2f stays between 0.7 and 1.0" % [label, level.whirlpool_strength])
+			_expect(level.whirlpool_strength >= 0.7 and level.whirlpool_strength <= 1.2, "%s: strength %.2f stays between 0.7 and 1.2" % [label, level.whirlpool_strength])
 			_expect(level.whirlpool_fallback.size() == level.whirlpool_count, "%s: a fallback spot for every whirlpool" % label)
-	_expect(manager.levels[2].whirlpool_strength <= manager.levels[3].whirlpool_strength and manager.levels[2].whirlpool_strength == _min_strength(),
-		"Level 3, the introduction, has the gentlest whirlpool")
+	_expect(manager.levels[4].whirlpool_strength <= manager.levels[5].whirlpool_strength and manager.levels[4].whirlpool_strength == _min_strength(),
+		"Level 5, the introduction, has the gentlest whirlpool")
 
 
 func _min_strength() -> float:
@@ -85,7 +85,7 @@ func _min_strength() -> float:
 # --- 2. Artwork --------------------------------------------------------------------------------
 
 func _check_art() -> void:
-	manager.load_level(2)
+	manager.load_level(4)
 	var pool: Whirlpool = manager.whirlpools[0]
 	_expect(GameArt.WHIRLPOOL_STREAKS.resource_path.ends_with("hazards/whirlpool_02.png") and GameArt.WHIRLPOOL_BODY.resource_path.ends_with("hazards/whirlpool_01.png"),
 		"The whirlpool draws the supplied HUrricane02 (streaks) and HUrricane01 (body) artwork")
@@ -117,7 +117,7 @@ func _check_art() -> void:
 # --- 3. The current as a field -----------------------------------------------------------------
 
 func _check_pull_field() -> void:
-	manager.load_level(3)
+	manager.load_level(4)
 	var pool: Whirlpool = manager.whirlpools[0]
 	pool.global_position = Vector2(500, 300)
 	var outer := pool.outer_radius()
@@ -162,7 +162,7 @@ func _check_pull_field() -> void:
 # --- 4. The current on the real boat -----------------------------------------------------------
 
 func _check_attraction() -> void:
-	await _start_plain(4, 7)
+	await _start_plain(5, 7)
 	var pool: Whirlpool = manager.whirlpools[0]
 	var out_dir := _open_direction(pool)
 	# Outside: unaffected.
@@ -184,9 +184,9 @@ func _check_attraction() -> void:
 	for level in manager.levels:
 		if level.whirlpool_count == 0:
 			continue
-		await _start_plain(4, 7)
+		await _start_plain(5, 7)
 		pool = manager.whirlpools[0]
-		pool.strength = level.whirlpool_strength # (fixture) this level's strength on the Level 4 whirlpool
+		pool.strength = level.whirlpool_strength # (fixture) this level's strength on the Level 5 whirlpool
 		# A stopped boat at 80% of the pull radius (inside the dashed ring) drifts in over a couple
 		# of seconds: long enough to react. Right at the edge the pull is too faint to carry it in at all.
 		var away := _open_direction(pool)
@@ -195,10 +195,12 @@ func _check_attraction() -> void:
 		while not manager.sinking and seconds < 20.0:
 			await physics_frame
 			seconds += 1.0 / 60.0
-		_expect(manager.sinking and seconds >= 1.5, "Level %d strength: a stopped boat at 80%% of the pull radius sinks after %.1f s, not at once" % [level.level_number, seconds])
+		# Levels 11-15 pull harder on purpose, but a stopped boat still takes over a second to sink.
+		var least := 1.5 if level.level_number <= 10 else 1.25
+		_expect(manager.sinking and seconds >= least, "Level %d strength: a stopped boat at 80%% of the pull radius sinks after %.1f s, not at once (at least %.2f s)" % [level.level_number, seconds, least])
 		main.call("_leave_level")
 		# The same boat, steered out after a full second of doing nothing, gets away.
-		await _start_plain(4, 7)
+		await _start_plain(5, 7)
 		pool = manager.whirlpools[0]
 		pool.strength = level.whirlpool_strength
 		_park(pool, away, pool.outer_radius() * 0.8)
@@ -209,7 +211,7 @@ func _check_attraction() -> void:
 	# Escape with the starting boat, from deep inside, at the strongest level strength.
 	for engine in [0, 2]:
 		for depth in [60.0, 30.0]:
-			await _start_plain(4, 7, engine)
+			await _start_plain(5, 7, engine)
 			pool = manager.whirlpools[0]
 			pool.strength = 1.0 # (fixture) stronger than any level
 			var away := _open_direction(pool)
@@ -219,7 +221,7 @@ func _check_attraction() -> void:
 				"Engine %d/2: from %.0f px, steering straight out at once escapes in %.1f s" % [engine, depth, escaped_after])
 			main.call("_leave_level")
 	# The engine helps but changes nothing about the water.
-	await _start_plain(4, 7, 0)
+	await _start_plain(5, 7, 0)
 	pool = manager.whirlpools[0]
 	var away0 := _open_direction(pool)
 	var probe := pool.global_position + away0 * 50.0
@@ -227,7 +229,7 @@ func _check_attraction() -> void:
 	_park(pool, away0, 50.0)
 	var slow := await _hold_until_out(pool, away0, 6.0)
 	main.call("_leave_level")
-	await _start_plain(4, 7, 2)
+	await _start_plain(5, 7, 2)
 	pool = manager.whirlpools[0]
 	var drift_fast := boat.current_at(probe)
 	_park(pool, away0, 50.0)
@@ -248,7 +250,7 @@ func _check_attraction() -> void:
 func _check_frame_rate() -> void:
 	var ends: Array[float] = []
 	for rate in [30, 60, 120]:
-		await _start_plain(4, 7)
+		await _start_plain(5, 7)
 		var pool: Whirlpool = manager.whirlpools[0]
 		Engine.physics_ticks_per_second = rate
 		_park(pool, _open_direction(pool), 85.0)
@@ -269,11 +271,11 @@ func _check_whirlpool_return() -> void:
 	manager.economy.points = 777 # (fixture) a bank and a record that must survive the accident
 	manager.economy.best_stars[2] = 3
 	manager.economy.levels["capacity"] = 1
-	await _launch(3, 7)
-	_expect(main.call("lives_left") == 2 and manager.lives_left() == 2, "Level 3 starts with two lives")
+	await _launch(5, 7)
+	_expect(main.call("lives_left") == 3 and manager.lives_left() == 3, "Level 5 starts with three lives")
 	var tip := main.get("_whirlpool_tip") as Control
 	_expect(tip != null and tip.visible and _tip_text(tip).contains("WATCH OUT! WHIRLPOOLS PULL YOUR BOAT IN!") and _tip_text(tip).contains("back to the pier"),
-		"Level 3: once the boat can move, a short tip explains the whirlpool")
+		"Level 5: once the boat can move, a short tip explains the whirlpool")
 	var tip_rect := tip.get_global_rect() if tip != null else Rect2()
 	_expect(Rect2(24, 116, 1104, 452).encloses(tip_rect), "The tip sits on the chart")
 	_expect(not get_root().get_tree().paused and manager.round_active, "The tip does not stop the game")
@@ -300,9 +302,9 @@ func _check_whirlpool_return() -> void:
 		"Then the boat is back at its starting pier, empty and under control")
 	_expect(passenger.state == Survivor.State.LOST and lost_events == 1 and manager.lost_count == 1 and manager.lost_ids == [passenger.survivor_id],
 		"The survivor who was aboard fell in and drowned")
-	_expect(manager.lives_left() == 1 and main.call("lives_left") == 1 and manager.accidents == 0, "That costs exactly one life (one per drowned passenger, none for the boat)")
+	_expect(manager.lives_left() == 2 and main.call("lives_left") == 2 and manager.accidents == 0, "That costs exactly one life (one per drowned passenger, none for the boat)")
 	_expect(heart_break.is_playing() and _heart_break_text().contains("drowned in the whirlpool"), "The heart-break says what happened: %s" % _heart_break_text())
-	_expect(manager.round_active and main.get("_intro_active") != true and manager.level_number == 3 and ended_events == 0,
+	_expect(manager.round_active and main.get("_intro_active") != true and manager.level_number == 5 and ended_events == 0,
 		"The level is not restarted: play goes on from the pier")
 	_expect(manager.economy.points == 777 and int(manager.economy.best_stars.get(2, 0)) == 3 and boat.capacity == 2,
 		"Light Points, records and upgrades are untouched")
@@ -313,30 +315,37 @@ func _check_whirlpool_return() -> void:
 	_reset_counts()
 	_park(pool, _open_direction(pool), 26.0)
 	await _until(func() -> bool: return not sank_events.is_empty(), 6.0)
-	_expect(sank_events == [0] and lost_events == 0 and manager.lives_left() == 1 and manager.round_active and boat.global_position.distance_to(manager.boat_spawn) < 1.0,
+	_expect(sank_events == [0] and lost_events == 0 and manager.lives_left() == 2 and manager.round_active and boat.global_position.distance_to(manager.boat_spawn) < 1.0,
 		"An empty boat caught by the whirlpool only goes back to the pier: no life lost")
 	_expect(not heart_break.is_playing(), "No heart breaks for an empty boat")
 
 
 func _check_game_lost_and_retry() -> void:
-	# Continues in Level 3 with one life left: a passenger lost in the whirlpool ends the level.
+	# Continues in Level 5 with two lives left: one more passenger lost costs a life, the next ends the level.
+	var pool: Whirlpool = manager.whirlpools[0]
+	_reset_counts()
+	_board_one()
+	_park(pool, _open_direction(pool), 24.0)
+	await _until(func() -> bool: return not sank_events.is_empty(), 6.0)
+	_expect(sank_events == [1] and manager.lives_left() == 1 and manager.round_active, "(setup) a second passenger lost: one life left")
+	await _until(func() -> bool: return not heart_break.is_playing(), 6.0)
+	await _frames(2)
 	_reset_counts()
 	var passenger := _board_one()
 	_expect(passenger != null, "(setup) another survivor aboard")
-	var pool: Whirlpool = manager.whirlpools[0]
 	_park(pool, _open_direction(pool), 24.0)
 	await _until(func() -> bool: return not sank_events.is_empty(), 6.0)
 	_expect(sank_events == [1] and manager.result == RescueGameManager.Result.SURVIVOR_LOST and manager.lives_left() == 0 and _visible_hearts() == 0,
 		"Drowning the passenger takes the last life: the level is lost")
 	_expect(ended_events == 1 and not manager.can_shop(), "The round ends once, with no shop")
 	await _until(func() -> bool: return not heart_break.is_playing() and main.get("_menu") != null, 6.0)
-	_expect(_menu_contains("GAME LOST") and _menu_contains("RETRY LEVEL 3"), "After the heart-break: GAME LOST and RETRY")
+	_expect(_menu_contains("GAME LOST") and _menu_contains("RETRY LEVEL 5"), "After the heart-break: GAME LOST and RETRY")
 	var retry := (main.get("_menu") as Control).find_child("ReplayButton", true, false) as Button if main.get("_menu") != null else null
 	_expect(retry != null, "(setup) the retry button")
 	if retry != null:
 		retry.pressed.emit()
 		await _finish_intro()
-		_expect(manager.round_active and manager.lives_left() == 2 and _visible_hearts() == 2, "RETRY is a fresh attempt: both lives are back")
+		_expect(manager.round_active and manager.lives_left() == 3 and _visible_hearts() == 3, "RETRY is a fresh attempt: all three lives are back")
 	main.call("_leave_level")
 
 
@@ -361,9 +370,9 @@ func _check_full_boat_lost() -> void:
 func _check_victory_after_accident() -> void:
 	_reset_counts()
 	manager.economy.reset_campaign()
-	await _launch(4, 11)
+	await _launch(6, 11)
 	await _sink_once()
-	_expect(manager.round_active and manager.lives_left() == 2 and lost_events == 0, "Level 4: the empty boat is back at the pier, both lives kept")
+	_expect(manager.round_active and manager.lives_left() == 3 and lost_events == 0, "Level 6: the empty boat is back at the pier, all lives kept")
 	var points_before := manager.economy.points
 	_deliver_everyone()
 	_expect(manager.result == RescueGameManager.Result.VICTORY, "A level can still be won after the whirlpool caught the boat")
@@ -392,7 +401,7 @@ func _check_pause_and_boost() -> void:
 	manager.economy.reset_campaign()
 	manager.economy.levels["boost"] = 1 # (fixture) an Oxygen Boost pack owned
 	manager.economy.boost_charges = 3
-	await _launch(4, 13)
+	await _launch(6, 13)
 	_expect(manager.arm_boost() and manager.economy.boost_charges == 2, "The + adds one of the three charges to the level")
 	var pool: Whirlpool = manager.whirlpools[0]
 	_park(pool, _open_direction(pool), 60.0)
@@ -423,6 +432,7 @@ func _check_dinghy() -> void:
 	manager.economy.levels["dinghy"] = 1
 	await _launch(7, 3)
 	var dinghy := manager.dinghy
+	dinghy.reset() # (fixture) back at the dock: it may have set out on its own; no frame passes before the dispatch below
 	var target: Survivor = null
 	for person in manager.survivors:
 		if person.state == Survivor.State.ACTIVE and person.global_position.distance_to(manager.harbor.global_position) <= RescueDinghy.RANGE:
@@ -552,7 +562,7 @@ func _check_no_leaks() -> void:
 	for index in [9, 2, 0, 8]:
 		manager.load_level(index)
 	await _frames(2)
-	_expect(manager.whirlpool_root.get_child_count() == 3 and Performance.get_monitor(Performance.OBJECT_NODE_COUNT) == nodes,
+	_expect(manager.whirlpool_root.get_child_count() == 2 and Performance.get_monitor(Performance.OBJECT_NODE_COUNT) == nodes,
 		"Switching levels frees the old whirlpools: none left behind")
 	_expect(boat.sank.get_connections().size() == 1, "The sinking signal is connected exactly once")
 	_expect(manager.boat_sank.get_connections().size() == 2 and manager.boat_sinking.get_connections().size() == 2,

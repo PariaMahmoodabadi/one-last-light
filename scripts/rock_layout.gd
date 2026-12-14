@@ -33,6 +33,18 @@ const HARBOR_GAP := 190.0
 const ARRIVAL_GAP := 30.0
 const CANDIDATES := 4
 const TRIES := 600
+## Rocks near the survivors (place_near): open water between a rock's edge and a survivor's centre
+## (the boat's pickup ring of 48 px plus its hull), and how far beyond that a rock may lie. The
+## survivors are drawn first, so the rocks always crowd where the rescues happen, never far away.
+const NEAR_GAP := 62.0
+const NEAR_REACH := 140.0
+const NEAR_TRIES := 160
+## At most this many rocks sit around one survivor; the rest are spread along the ways out to them
+## (from the berth to each survivor), so a level with few survivors does not get one tight clump.
+const NEAR_PER_SURVIVOR := 2
+## Along a way out: between these shares of the distance, up to WAY_OFFSET off the straight line.
+const WAY_SHARE := Vector2(0.2, 0.85)
+const WAY_OFFSET := 150.0
 
 var rng: RandomNumberGenerator
 
@@ -65,6 +77,96 @@ func place(rocks: Array, count: int, context: Dictionary) -> bool:
 		else:
 			rock.set_active(false)
 	return true
+
+
+## Like place(), but every rock lies near one of `anchors` (this attempt's survivor spots): between
+## NEAR_GAP and NEAR_GAP + NEAR_REACH from its edge to the survivor. The rocks are dealt to the
+## survivors in turn (a random order), so each survivor gets its share and the reef never piles up
+## around one of them; of CANDIDATES spots for a rock the one furthest from the rocks already placed
+## is kept. A rock that fits next to no survivor fails the draw (the caller draws again).
+func place_near(rocks: Array, count: int, context: Dictionary, anchors: Array, start: Vector2 = Vector2.INF) -> bool:
+	if anchors.is_empty():
+		return place(rocks, count, context)
+	var order := anchors.duplicate()
+	_shuffle(order)
+	var near_count := mini(count, order.size() * NEAR_PER_SURVIVOR) if start != Vector2.INF else count
+	var specs: Array = []
+	var variants: Array = []
+	for index in range(count):
+		if variants.is_empty():
+			variants = range(GameArt.ROCKS.size())
+			_shuffle(variants)
+		var radius := snappedf(rng.randf_range(RADIUS_RANGE.x, RADIUS_RANGE.y), 0.5)
+		var variant: int = variants.pop_back()
+		var spot := Vector2.INF
+		for k in range(order.size()):
+			var anchor: Vector2 = order[(index + k) % order.size()]
+			if index < near_count:
+				spot = _pick_near(specs, radius, variant, context, anchor)
+			else:
+				spot = _pick_on_way(specs, radius, variant, context, start, anchor)
+			if spot != Vector2.INF:
+				break
+		if spot == Vector2.INF:
+			# Nowhere near or on the way: anywhere open, as far from the other rocks as possible.
+			spot = _pick(specs, radius, variant, context)
+		if spot == Vector2.INF:
+			return false
+		specs.append({"position": spot, "radius": radius, "variant": variant})
+	for index in range(rocks.size()):
+		var rock: NavigationRock = rocks[index]
+		if index < specs.size():
+			rock.place(specs[index]["position"], specs[index]["radius"], specs[index]["variant"])
+		else:
+			rock.set_active(false)
+	return true
+
+
+## A spot on the way from start to anchor (WAY_SHARE along it, up to WAY_OFFSET off the line), the
+## candidate furthest from the rocks already placed.
+func _pick_on_way(placed: Array, radius: float, variant: int, context: Dictionary, start: Vector2, anchor: Vector2) -> Vector2:
+	var line := anchor - start
+	if line.length() < 1.0:
+		return Vector2.INF
+	var side := line.orthogonal().normalized()
+	var best := Vector2.INF
+	var best_gap := -1.0
+	var found := 0
+	for attempt in range(NEAR_TRIES):
+		var point := (start + line * rng.randf_range(WAY_SHARE.x, WAY_SHARE.y) + side * rng.randf_range(-WAY_OFFSET, WAY_OFFSET)).round()
+		if not valid(point, radius, variant, placed, context):
+			continue
+		var gap := INF
+		for other: Dictionary in placed:
+			gap = minf(gap, point.distance_to(other["position"]))
+		if gap > best_gap:
+			best_gap = gap
+			best = point
+		found += 1
+		if found >= CANDIDATES:
+			break
+	return best
+
+
+func _pick_near(placed: Array, radius: float, variant: int, context: Dictionary, anchor: Vector2) -> Vector2:
+	var best := Vector2.INF
+	var best_gap := -1.0
+	var found := 0
+	for attempt in range(NEAR_TRIES):
+		var distance := rng.randf_range(radius + NEAR_GAP, radius + NEAR_GAP + NEAR_REACH)
+		var point := (anchor + Vector2.from_angle(rng.randf() * TAU) * distance).round()
+		if not valid(point, radius, variant, placed, context):
+			continue
+		var gap := INF
+		for other: Dictionary in placed:
+			gap = minf(gap, point.distance_to(other["position"]))
+		if gap > best_gap:
+			best_gap = gap
+			best = point
+		found += 1
+		if found >= CANDIDATES:
+			break
+	return best
 
 
 func _pick(placed: Array, radius: float, variant: int, context: Dictionary) -> Vector2:
@@ -109,6 +211,14 @@ static func valid(point: Vector2, radius: float, variant: int, placed: Array, co
 			return false
 	for rect: Rect2 in context.get("blocked", []):
 		if rect.intersects(art):
+			return false
+	# Survivors drawn before the rocks: the pickup ring around each stays open water.
+	for person: Vector2 in context.get("survivors", []):
+		if point.distance_to(person) < radius + NEAR_GAP:
+			return false
+	# Whirlpools drawn before the rocks: their eyes keep WhirlpoolLayout.ROCK_CLEARANCE from any rock.
+	for eye: Vector2 in context.get("whirlpools", []):
+		if point.distance_to(eye) < radius + WhirlpoolLayout.ROCK_CLEARANCE:
 			return false
 	return true
 

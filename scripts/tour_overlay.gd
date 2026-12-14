@@ -232,11 +232,12 @@ func _draw_prompt(at: Vector2, alpha: float) -> void:
 	var box := _panel_rect(at, PROMPT_PANEL, PROMPT_LIFT)
 	_draw_panel(box, alpha)
 	var key := 28.0
+	var wide := 54.0 # The Shift key is drawn wide, like on a keyboard.
 	var key_pos := box.position + Vector2(10, (box.size.y - key) * 0.5)
 	var pulse := 0.5 + 0.5 * sin(_time * 5.0)
-	_draw_key(key_pos, key, "E", alpha, NAN, Color(GOLD, alpha * (0.6 + 0.4 * pulse)))
-	draw_string(ThemeDB.fallback_font, Vector2(key_pos.x + key + 10, box.position.y + box.size.y * 0.5 + 5), _shown_prompt,
-		HORIZONTAL_ALIGNMENT_LEFT, box.size.x - key - 30, 14, Color(TEXT, alpha))
+	_draw_key(key_pos, key, "SHIFT", alpha, NAN, Color(GOLD, alpha * (0.6 + 0.4 * pulse)), wide)
+	draw_string(ThemeDB.fallback_font, Vector2(key_pos.x + wide + 10, box.position.y + box.size.y * 0.5 + 5), _shown_prompt,
+		HORIZONTAL_ALIGNMENT_LEFT, box.size.x - wide - 30, 14, Color(TEXT, alpha))
 
 
 func _draw_panel(box: Rect2, alpha: float) -> void:
@@ -250,15 +251,17 @@ func _draw_panel(box: Rect2, alpha: float) -> void:
 
 ## A key cap. With an arrow angle it draws an arrow instead of a letter (the bundled font has no
 ## arrow glyphs, so they are drawn as triangles).
-func _draw_key(top_left: Vector2, key: float, letter: String, alpha: float, arrow_angle: float = NAN, border: Color = Color(0, 0, 0, 0)) -> void:
+func _draw_key(top_left: Vector2, key: float, letter: String, alpha: float, arrow_angle: float = NAN, border: Color = Color(0, 0, 0, 0), width: float = 0.0) -> void:
+	if width <= 0.0:
+		width = key
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(KEY_BG, alpha)
 	style.border_color = border if border.a > 0.0 else Color(KEY_BORDER, alpha * 0.85)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(5)
 	style.border_width_bottom = 4
-	draw_style_box(style, Rect2(top_left, Vector2(key, key)))
-	var center := top_left + Vector2(key * 0.5, key * 0.5 - 1.0)
+	draw_style_box(style, Rect2(top_left, Vector2(width, key)))
+	var center := top_left + Vector2(width * 0.5, key * 0.5 - 1.0)
 	if not is_nan(arrow_angle):
 		var tri := PackedVector2Array([Vector2(6, 0), Vector2(-4, -5.5), Vector2(-4, 5.5)])
 		var rotated := PackedVector2Array()
@@ -266,4 +269,4 @@ func _draw_key(top_left: Vector2, key: float, letter: String, alpha: float, arro
 			rotated.append(center + point.rotated(arrow_angle))
 		draw_colored_polygon(rotated, Color(TEXT, alpha))
 	elif letter != "":
-		draw_string(ThemeDB.fallback_font, Vector2(top_left.x, center.y + 5), letter, HORIZONTAL_ALIGNMENT_CENTER, key, 14, Color(TEXT, alpha))
+		draw_string(ThemeDB.fallback_font, Vector2(top_left.x, center.y + 5), letter, HORIZONTAL_ALIGNMENT_CENTER, width, 12 if letter.length() > 1 else 14, Color(TEXT, alpha))

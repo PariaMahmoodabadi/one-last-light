@@ -73,8 +73,29 @@ func aim_at(point: Vector2, delta: float) -> void:
 func art_rect() -> Rect2:
 	var scale := GameArt.ISLAND_SCALE
 	var island := Rect2((GameArt.ISLAND_POS - GameArt.ISLAND_CENTER) * scale, GameArt.ISLAND.get_size() * scale)
-	var tower := Rect2((GameArt.TOWER_POS - GameArt.ISLAND_CENTER) * scale, GameArt.TOWER.get_size() * scale)
-	return get_global_transform() * island.merge(tower)
+	return get_global_transform() * island.merge(tower_rect())
+
+
+## The tower is drawn TOWER_GROW times the design's size, standing on the same spot of the island,
+## so the lighthouse reads clearly on the chart (the island and its collision stay as they are).
+const TOWER_GROW := 1.3
+
+
+## The tower artwork's rectangle in local coordinates, grown about its foot.
+func tower_rect() -> Rect2:
+	var scale := GameArt.ISLAND_SCALE
+	var base := Rect2((GameArt.TOWER_POS - GameArt.ISLAND_CENTER) * scale, GameArt.TOWER.get_size() * scale)
+	var foot := Vector2(base.get_center().x, base.end.y)
+	var size := base.size * TOWER_GROW
+	return Rect2(foot - Vector2(size.x * 0.5, size.y), size)
+
+
+## The lamp at the top of the grown tower, in local coordinates.
+func lamp_position() -> Vector2:
+	var scale := GameArt.ISLAND_SCALE
+	var base := Rect2((GameArt.TOWER_POS - GameArt.ISLAND_CENTER) * scale, GameArt.TOWER.get_size() * scale)
+	var foot := Vector2(base.get_center().x, base.end.y)
+	return foot + ((GameArt.LAMP - GameArt.ISLAND_CENTER) * scale - foot) * TOWER_GROW
 
 
 func label_rect() -> Rect2:
@@ -96,10 +117,10 @@ func _draw() -> void:
 	var scale := GameArt.ISLAND_SCALE
 	draw_texture_rect(GameArt.ISLAND, Rect2((GameArt.ISLAND_POS - GameArt.ISLAND_CENTER) * scale, GameArt.ISLAND.get_size() * scale), false, art_tint)
 	_draw_beam()
-	draw_texture_rect(GameArt.TOWER, Rect2((GameArt.TOWER_POS - GameArt.ISLAND_CENTER) * scale, GameArt.TOWER.get_size() * scale), false, art_tint)
+	draw_texture_rect(GameArt.TOWER, tower_rect(), false, art_tint)
 	if enabled:
 		# The lamp glows softly, a little brighter with each Lighthouse Power level.
-		var lamp := (GameArt.LAMP - GameArt.ISLAND_CENTER) * scale
+		var lamp := lamp_position()
 		var glow := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
 		draw_circle(lamp, 7.0 + 2.0 * light_level, Color(1.0, 0.85, 0.4, 0.16 + 0.08 * glow))
 		draw_circle(lamp, 3.5, Color(1.0, 0.93, 0.7, 0.55 + 0.2 * glow))

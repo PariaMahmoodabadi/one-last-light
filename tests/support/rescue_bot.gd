@@ -2,7 +2,7 @@ class_name RescueBot
 extends RefCounted
 ## Test support: a player bot for the combined Phase 3/4 suites. It steers the real boat with the
 ## movement actions (eight-way, keys held a third of a second, aiming upstream inside a pull, as
-## the balance suite's bot), presses E to pick up and unload, and can hit a rock on purpose to
+## the balance suite's bot), presses Shift to pick up and unload, and can hit a rock on purpose to
 ## damage the engine (Levels 8-10). Its plans come from LevelPlanner on this attempt's real routes,
 ## including the slower engine after a deliberate hit (LevelPlanner.best_plan's damage option).
 

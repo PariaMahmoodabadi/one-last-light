@@ -36,7 +36,7 @@ var _last_purchase_id: String = ""
 var _last_purchase_msec: int = -100000
 ## Seconds each "new upgrade" moment stays on screen at a level start. The game is paused
 ## meanwhile, so it keeps to the short end of the reading range below.
-const SHOWCASE_SECONDS := 5.0
+const SHOWCASE_SECONDS := 6.0
 const PROGRESS_CALLOUT_SECONDS := 6.5
 ## Temporary messages (the notice line in the bottom bar, the gold banner) stay up long enough
 ## to read: a base plus time per character, from 5 s for a short line to 7 s for a long one.
@@ -150,7 +150,7 @@ var _sighting_shown: bool = false
 const BANNER_FADE_SECONDS := 0.6
 ## Level 3's first-whirlpool tip.
 const WHIRLPOOL_TIP_TITLE := "WATCH OUT! WHIRLPOOLS PULL YOUR BOAT IN!"
-const WHIRLPOOL_TIP_NOTE := "Steer away before you reach the center."
+const WHIRLPOOL_TIP_NOTE := "The center throws you back to the pier, and anyone aboard drowns."
 var _banner_queue: Array[String] = []
 var _last_full_bubble: int = -100000
 ## Level 1: the progress bar is explained while the boat is on its way.
@@ -164,6 +164,10 @@ var _showcase_queue: Array[String] = []
 var _showcase_item: String = ""
 var _showcase_time: float = 0.0
 var _showcase_active: bool = false
+## Mechanics already explained in this game session (see _new_mechanics).
+var _taught: Dictionary = {}
+## The whirlpool tip waits until the level-start moments are over.
+var _whirlpool_tip_pending: bool = false
 var _showcase_panel: Panel
 var _showcase_title: Label
 var _showcase_text: Label
@@ -207,6 +211,7 @@ func _ready() -> void:
 	manager.survivor_lost.connect(_on_survivor_lost)
 	manager.survivor_spotted.connect(_on_survivor_spotted)
 	manager.survivor_critical.connect(_on_survivor_critical)
+	manager.air_warning.connect(_on_air_warning)
 	manager.survivor_boarded.connect(_on_survivor_boarded)
 	manager.survivors_delivered.connect(_on_survivors_delivered)
 	manager.boat_full_refused.connect(_on_boat_full_refused)
@@ -432,15 +437,19 @@ func _refresh_hud() -> void:
 	if hover != "":
 		_context.text = hover
 	_round_label.text = "LEVEL %d" % manager.level_number
-	var damaged := boat.engine_damaged and (manager.round_active or manager.sinking)
-	_engine_label.visible = damaged
-	_title_label.visible = not damaged
-	if damaged:
-		_engine_label.text = "ENGINE %d%%" % roundi(boat.damage_speed_multiplier * 100.0)
-		# A slow, soft pulse (no movement), so the header reads as a warning without flashing.
-		_engine_label.modulate.a = 0.7 + 0.3 * absf(sin(Time.get_ticks_msec() / 450.0))
+	# Levels with engine damage: the header shows the engine's health all the time, in place of the
+	# title: green while sound, orange, then red as it takes hits; it pulses once it is damaged.
+	var gauge := manager.level != null and manager.level.engine_damage and (manager.round_active or manager.sinking or _intro_active)
+	_engine_label.visible = gauge
+	_title_label.visible = not gauge
+	if gauge:
+		var percent := manager.engine_percent()
+		_engine_label.text = "ENGINE %d%%" % percent
+		_engine_label.add_theme_color_override("font_color", Color("6fe39a") if percent >= 100 else (Color("ffb35c") if percent > 50 else Color("ff5a4a")))
+		# A slow, soft pulse (no movement) once damaged, so it reads as a warning without flashing.
+		_engine_label.modulate.a = 1.0 if percent >= 100 else 0.7 + 0.3 * absf(sin(Time.get_ticks_msec() / 450.0))
 	if _boost_button != null:
-		_boost_button.visible = manager.boost_armed and (manager.round_active or _intro_active)
+		_sync_boost_button()
 
 
 func _on_notification(message: String, tone: String) -> void:
@@ -487,7 +496,7 @@ func _tutorial_content() -> Array:
 			"lines": [
 				"People are drowning. Rescue them with your boat.",
 				"Steer with WASD or the arrow keys. Aim the lighthouse with your mouse.",
-				"Press E to pick people up, and E at the harbor to drop them off.",
+				"Press Shift to pick people up, and Shift at the harbor to drop them off.",
 			],
 		},
 	]
@@ -620,8 +629,9 @@ func _show_level_map() -> void:
 	_leave_level()
 	manager.return_to_map()
 	_open_menu(SHOP_WIDTH)
-	(_menu_box.get_parent() as MarginContainer).add_theme_constant_override("margin_top", 40)
-	(_menu_box.get_parent() as MarginContainer).add_theme_constant_override("margin_bottom", 40)
+	var map_margin := 40 if manager.levels.size() <= 10 else 18
+	(_menu_box.get_parent() as MarginContainer).add_theme_constant_override("margin_top", map_margin)
+	(_menu_box.get_parent() as MarginContainer).add_theme_constant_override("margin_bottom", map_margin)
 	_menu_box.add_theme_constant_override("separation", 8)
 	var heading := _add_menu_label("ONE LAST LIGHT", 28, GameArt.LIGHT)
 	heading.name = "MapHeading"
@@ -668,7 +678,8 @@ func _level_card(level: LevelDefinition, next: int) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.name = "LevelCard_%d" % number
 	# Levels-page.png: a 251 x 271 card at 0.6, stars in the middle, a pill button at the bottom.
-	card.custom_minimum_size = Vector2(151, 163)
+	# Three rows (more than ten levels) use a shorter card so the map still fits on screen.
+	card.custom_minimum_size = Vector2(151, 163) if manager.levels.size() <= 10 else Vector2(146, 124)
 	var state := "locked" if not open else ("next" if number == next and best == 0 else ("done" if best > 0 else "open"))
 	card.set_meta("state", state)
 	var style := GameArt.card_style()
@@ -727,8 +738,6 @@ func _select_level(number: int) -> void:
 		return
 	if number == 1 and not _briefing_seen:
 		_show_tutorial()
-	elif manager.economy.has_boost:
-		_ask_boost()
 	else:
 		_begin_level_intro()
 
@@ -1066,7 +1075,7 @@ func _on_shop_pressed(id: String) -> void:
 		var title := ShopCatalog.title_of(id)
 		var level := manager.economy.level_of(id)
 		if id == "boost":
-			_shop_feedback.text = "Oxygen Boost bought! You will be asked to take it into the next level."
+			_shop_feedback.text = "Oxygen Boost bought: 3 charges! Click + on it at the start of a level to add one."
 		elif ShopCatalog.is_tiered(id):
 			_shop_feedback.text = "%s is now level %d/%d! You will see it in action at the start of the next level." % [title, level, ShopCatalog.max_level(id)]
 		else:
@@ -1278,13 +1287,14 @@ func _refresh_shop_ui() -> void:
 		var verb := "UPGRADE" if tiered else "BUY"
 		var lines: Array[String] = ShopCatalog.effect_lines(id, level)
 		if id == "boost":
-			lines = ["Current: " + {"ready": "ready to use", "used": "used this campaign"}.get(reason, "not bought"), "Once per campaign, for all in the water"]
+			var charges := manager.economy.boost_charges
+			lines = ["Current: " + ("%d of %d charges left" % [charges, RescueEconomy.BOOST_CHARGES] if charges > 0 else ("all charges used" if level > 0 else "not bought")), "3 charges · +15 s for all in the water"]
 		elif not tiered:
 			lines = ["Current: " + ("owned" if level > 0 else "not owned"), "Permanent · one purchase"]
-		(widgets["tier"] as Label).text = "LEVEL %d/%d" % [level, top] if tiered else ("SINGLE USE" if id == "boost" else "PERMANENT")
+		(widgets["tier"] as Label).text = "LEVEL %d/%d" % [level, top] if tiered else ("3 CHARGES" if id == "boost" else "PERMANENT")
 		(widgets["current"] as Label).text = lines[0]
 		(widgets["next"] as Label).text = lines[1]
-		pips.filled = level
+		pips.filled = (1 if reason == "ready" else 0) if id == "boost" else mini(level, top)
 		pips.complete = done
 		pips.spent = reason == "used"
 		match reason:
@@ -1295,8 +1305,8 @@ func _refresh_shop_ui() -> void:
 				status.text = "Waits in the harbor every level"
 				button.text = "OWNED"
 			"ready":
-				status.text = "Offered before your next level"
-				button.text = "READY TO USE"
+				status.text = "Click + on the boost at the start of a level"
+				button.text = "%d LEFT" % manager.economy.boost_charges
 			"used":
 				status.text = "Used: once per campaign"
 				button.text = "USED"
@@ -1430,7 +1440,7 @@ func _upgrade_summary() -> String:
 		if ShopCatalog.is_tiered(id):
 			parts.append("%s %d/%d" % [ShopCatalog.title_of(id), level, ShopCatalog.max_level(id)])
 		elif id == "boost":
-			parts.append("Oxygen Boost (%s)" % ("used" if economy.boost_used else "unused"))
+			parts.append("Oxygen Boost (%d %s left)" % [economy.boost_charges, "charge" if economy.boost_charges == 1 else "charges"])
 		else:
 			parts.append(ShopCatalog.title_of(id))
 	if parts.is_empty():
@@ -1443,44 +1453,7 @@ func _continue_campaign() -> void:
 	if _intro_active:
 		return
 	if manager.advance_level():
-		if manager.economy.has_boost:
-			_ask_boost()
-		else:
-			_begin_level_intro()
-
-
-## Before a level, if the player owns an unused Oxygen Boost: bring it along?
-func _ask_boost() -> void:
-	_open_menu()
-	var heading := _add_menu_label("LEVEL %d" % manager.level_number, 14, TEAL)
-	heading.name = "ResultHeading"
-	var icon := ShopIcon.new(ShopCatalog.Kind.BOOST)
-	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_menu_box.add_child(icon)
-	var question := _add_menu_label("Take the Oxygen Boost into this level?", 24, TEXT)
-	question.name = "BoostQuestion"
-	var detail := _add_menu_label("When someone's air runs low you can click it once: +15 s oxygen for everyone in the water.", 14, MUTED)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_menu_box.add_child(HSeparator.new())
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 12)
-	_menu_box.add_child(buttons)
-	var yes := _button("YES, BRING IT", _answer_boost.bind(true))
-	yes.name = "BoostYes"
-	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buttons.add_child(yes)
-	var no := _button("NO, SAVE IT", _answer_boost.bind(false))
-	no.name = "BoostNo"
-	no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buttons.add_child(no)
-	yes.grab_focus()
-
-
-func _answer_boost(take: bool) -> void:
-	if _intro_active:
-		return
-	manager.boost_armed = take
-	_begin_level_intro()
+		_begin_level_intro()
 
 
 func _retry_round() -> void:
@@ -1500,14 +1473,14 @@ func _toggle_pause() -> void:
 	if _paused:
 		_open_menu()
 		_add_menu_label("OPERATIONS PAUSED", 12, TEAL)
-		_add_menu_label("Take a bearing", 32, TEXT)
+		_add_menu_label("Take a breath", 32, TEXT)
 		_add_menu_label("The level clock, oxygen, lighthouse and boat are paused.", 16, MUTED)
 		var resume := _button("RESUME RESCUE", _toggle_pause)
 		_menu_box.add_child(resume)
 		var map := _button("LEVELS  (leave this level)", _show_level_map)
 		map.name = "LevelsButton"
 		_menu_box.add_child(map)
-		_add_menu_label("WASD / ARROWS  Move  ·  E  Rescue / unload  ·  ESC  Resume", 12, MUTED)
+		_add_menu_label("WASD / ARROWS  Move  ·  SHIFT  Rescue / unload  ·  ESC  Resume", 12, MUTED)
 		resume.grab_focus()
 	else:
 		_clear_menu()
@@ -1606,6 +1579,7 @@ func _build_tour_and_feedback() -> void:
 	_boost_button.position = Vector2(36, 452)
 	_boost_button.visible = false
 	_boost_button.activated.connect(_on_boost_pressed)
+	_boost_button.add_requested.connect(_on_boost_add_pressed)
 	_hud.add_child(_boost_button)
 	_camera = Camera2D.new()
 	_camera.name = "Camera"
@@ -1657,7 +1631,7 @@ func _reset_feedback() -> void:
 func _on_survivor_lost(survivor: Survivor) -> void:
 	var game_over := manager.lost_count + manager.accidents > manager.level.allowed_losses
 	var left := lives_left()
-	var caption := "Survivor %02d drowned" % survivor.survivor_id
+	var caption := ("Survivor %02d drowned in the whirlpool" if manager.whirlpool_drowning else "Survivor %02d drowned") % survivor.survivor_id
 	if not game_over:
 		caption += "  ·  %d %s left" % [left, "life" if left == 1 else "lives"]
 		# Mid-level loss: freeze the game for the moment, then play on.
@@ -1692,24 +1666,24 @@ func _on_boat_sinking(_whirlpool: Whirlpool) -> void:
 	_tour.clear()
 	_cue.stop()
 	_hide_whirlpool_tip()
-	_float_text("Pulled under!", Color("fa958a"))
+	_float_text("Caught in the whirlpool!", Color("fa958a"))
 
 
-## The boat is under: one heart breaks. Then either the level starts again with the lives left
-## (_on_heart_break_finished) or, with none left, the GAME LOST screen follows (round_ended).
-func _on_boat_sank(game_over: bool) -> void:
-	var left := lives_left()
-	var caption := "Your boat sank"
-	if not game_over:
-		caption += "  ·  %d %s left" % [left, "life" if left == 1 else "lives"]
-		_restart_pending = true
-	_heart_break.play(caption)
+## The whirlpool spun the boat back to its starting pier and the level goes on. Passengers who were
+## aboard drown right after this (each breaks a heart through _on_survivor_lost).
+func _on_boat_sank(drowned: int) -> void:
+	if drowned == 0:
+		_float_text("Back at the pier!", Color("fa958a"))
+	else:
+		_float_text("Back at the pier · %d fell overboard" % drowned, Color("fa958a"))
 
 
 ## Level 3's first whirlpool: a short two-line tip beside it, gone after a reading time. It never
 ## stops the game; it sits on the side of the whirlpool that keeps it clear of every survivor.
 func _show_whirlpool_tip() -> void:
 	_hide_whirlpool_tip()
+	if manager.whirlpools.is_empty():
+		return # (Whirlpools start at Level 5 now; nothing to explain without one.)
 	var first: Whirlpool = manager.whirlpools[0]
 	_whirlpool_tip = PanelContainer.new()
 	_whirlpool_tip.name = "WhirlpoolTip"
@@ -1902,9 +1876,9 @@ func _advance_tour(delta: float) -> void:
 	var prompt := ""
 	if boat.controls_enabled and not _tour.move_showing:
 		if harbor.contains_point(boat.global_position) and not boat.passengers.is_empty():
-			prompt = "Press E to drop off the survivor%s" % ("" if boat.passengers.size() == 1 else "s")
+			prompt = "Press Shift to drop off the survivor%s" % ("" if boat.passengers.size() == 1 else "s")
 		elif not boat.is_full() and manager.nearest_survivor() != null:
-			prompt = "Press E to pick up the survivor"
+			prompt = "Press Shift to pick up the survivor"
 	_tour.set_prompt(prompt)
 	_tour.advance(delta)
 
@@ -1986,7 +1960,7 @@ func _on_survivor_boarded(_survivor: Survivor) -> void:
 
 
 func _on_engine_damaged() -> void:
-	_float_text("ENGINE DAMAGED!", Color("ff9a5c"))
+	_float_text("ENGINE -%d%%! Slower now" % roundi(boat.damage_per_hit * 100.0), Color("ff9a5c"))
 
 
 func _on_survivors_delivered(count: int) -> void:
@@ -2032,9 +2006,16 @@ func _hud_covers(rect: Rect2) -> bool:
 
 ## --- Oxygen Boost ----------------------------------------------------------------------------
 func _on_survivor_critical(_survivor: Survivor) -> void:
-	if manager.boost_armed:
+	if _boost_button.visible:
 		_boost_button.keep_out = _keep_out_rects()
 		_boost_button.nudge()
+
+
+## Under 30 s, then 15 s of air: the boost button blinks, shakes and says to use it.
+func _on_air_warning(_survivor: Survivor, seconds: int) -> void:
+	if _boost_button.visible:
+		_boost_button.keep_out = _keep_out_rects()
+		_boost_button.nudge(seconds)
 
 
 func _on_boost_pressed() -> void:
@@ -2043,21 +2024,37 @@ func _on_boost_pressed() -> void:
 	manager.activate_boost()
 
 
+## The "+": one charge is added to this level (allowed from the countdown on).
+func _on_boost_add_pressed() -> void:
+	if _paused or _heart_freeze or _showcase_active:
+		return
+	if manager.arm_boost():
+		_sync_boost_button()
+
+
 func _on_boost_applied(seconds: float) -> void:
-	_boost_button.visible = false
+	_sync_boost_button()
 	_show_banner("+%d s OXYGEN FOR EVERYONE IN THE WATER!" % int(seconds), true)
 
 
 func _advance_boost_button(delta: float) -> void:
-	_boost_button.visible = manager.boost_armed and manager.round_active
-	_boost_button.set_usable(manager.active_count() > 0) # Greyed out while nobody is in the water.
+	_sync_boost_button()
 	if _boost_button.visible and not _paused:
 		_boost_button.advance(delta)
 
 
+## The boost button at the start of every level while charges are left: "N LEFT" with a "+" until a
+## charge is added to the level, then "+15 s" to use it. Gone once used, or with no charge left.
+func _sync_boost_button() -> void:
+	var running := manager.round_active or _intro_active
+	_boost_button.visible = running and (manager.boost_armed or manager.economy.has_boost)
+	_boost_button.set_state(manager.boost_armed, manager.economy.boost_charges)
+	_boost_button.set_usable(manager.active_count() > 0) # Greyed out while nobody is in the water.
+
+
 ## --- New upgrades, shown once when the boat is ready ------------------------------------------
 func _build_showcase() -> void:
-	_showcase_panel = _panel_at(Rect2(316, 452, 520, 96), PANEL)
+	_showcase_panel = _panel_at(Rect2(286, 432, 580, 116), PANEL)
 	_showcase_panel.name = "UpgradeShowcase"
 	var border := _style(OVERLAY, GOLD, 10)
 	border.set_border_width_all(2)
@@ -2067,28 +2064,32 @@ func _build_showcase() -> void:
 	_showcase_title = _label("", 24, GOLD)
 	_showcase_title.name = "ShowcaseTitle"
 	_showcase_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_showcase_title.position = Vector2(0, 14)
-	_showcase_title.size = Vector2(520, 30)
+	_showcase_title.position = Vector2(0, 12)
+	_showcase_title.size = Vector2(580, 30)
 	_showcase_panel.add_child(_showcase_title)
 	_showcase_text = _label("", 16, TEXT)
 	_showcase_text.name = "ShowcaseText"
 	_showcase_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_showcase_text.position = Vector2(0, 54)
-	_showcase_text.size = Vector2(520, 24)
+	_showcase_text.position = Vector2(20, 48)
+	_showcase_text.size = Vector2(540, 60)
+	_showcase_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_showcase_panel.add_child(_showcase_text)
 
 
 ## The boat has its controls: show what was bought since the last level (once), then the tour.
 func _on_boat_ready() -> void:
 	# Level 3's whirlpool tip comes once the boat can move, when it is about to matter.
-	if manager.level.whirlpool_intro and not manager.whirlpools.is_empty() and not _restarted_after_accident and manager.round_active:
-		_show_whirlpool_tip()
+	# (Shown after the moments below, so the two panels never overlap.)
+	_whirlpool_tip_pending = manager.level.whirlpool_intro and not manager.whirlpools.is_empty() and not _restarted_after_accident and manager.round_active
+	if _whirlpool_tip_pending:
+		pass
 	elif _restarted_after_accident and not manager.whirlpools.is_empty():
 		# After a sinking: a one-line reminder once the boat is back, after the boat's own start line
 		# (deferred), so it is the one left on the status line.
 		var left := lives_left()
 		_on_notification.call_deferred("Steer away from the whirlpools before you reach the dark center  ·  %d %s left." % [left, "life" if left == 1 else "lives"], "warning")
-	_showcase_queue.assign(manager.economy.unshown)
+	_showcase_queue.assign(_new_mechanics())
+	_showcase_queue.append_array(manager.economy.unshown)
 	manager.economy.unshown.clear()
 	if _showcase_queue.is_empty():
 		_after_showcase()
@@ -2098,12 +2099,52 @@ func _on_boat_ready() -> void:
 	_next_showcase()
 
 
+## What this level adds that the player has not been shown yet (once per game session, on the first
+## level that has it): each becomes a "mech:<name>" moment, the camera on it, the game paused.
+func _new_mechanics() -> Array[String]:
+	var level := manager.level
+	var before: LevelDefinition = manager.levels[manager.level_number - 2] if manager.level_number >= 2 else null
+	var found: Array[String] = []
+	var wanted := {
+		"air": level.air_scale < 1.0 and (before == null or before.air_scale >= 1.0),
+		"whirlpool": not manager.whirlpools.is_empty() and manager.active_whirlpools().size() > 0,
+		"engine": level.engine_damage,
+		"dark": level.darkness > 0.0,
+		"flares": level.flare_interval > 0.0,
+		"night": level.darkness_end > level.darkness,
+		"boost": manager.economy.has_boost,
+	}
+	for key: String in ["air", "whirlpool", "engine", "boost", "dark", "flares", "night"]:
+		if wanted[key] and not _taught.has(key):
+			_taught[key] = true
+			found.append("mech:" + key)
+	return found
+
+
+## Texts of a mechanic moment: [title, explanation].
+const MECHANIC_TEXT := {
+	"air": ["LESS AIR FROM HERE ON", "Survivors now hold their breath for less time. Visit the shop: more seats, a faster engine or the Oxygen Boost help you keep up."],
+	"whirlpool": ["WATCH OUT: WHIRLPOOL!", "Its current pulls your boat in. Steer away in time. The dark center throws you back to the pier, and anyone aboard drowns."],
+	"engine": ["ROCKS NOW DAMAGE THE ENGINE", "Each hit on a rock costs 25 % of your engine and makes the boat slower for the rest of the level. Watch ENGINE % at the top."],
+	"boost": ["YOUR OXYGEN BOOST", "Click + on the tank at the bottom left to add a charge, then +15 s to give everyone in the water more air. It blinks at 30 s and 15 s."],
+	"dark": ["NIGHT HAS FALLEN", "In the dark your beam reaches less far. Sweep the sea slowly; the Lighthouse upgrade makes the beam longer."],
+	"flares": ["DISTRESS FLARES", "A red flare rising from the water shows where someone is waiting. Turn your beam there to find them and see their air."],
+	"night": ["THE NIGHT GETS DARKER", "During this level the sky keeps darkening: the beam gets shorter and the sea darker. Rescue the far ones early."],
+}
+
+
 func _next_showcase() -> void:
 	if _showcase_queue.is_empty():
 		_end_showcase(true)
 		return
 	_showcase_item = _showcase_queue.pop_front()
 	_showcase_time = 0.0
+	if _showcase_item.begins_with("mech:"):
+		var words: Array = MECHANIC_TEXT[_showcase_item.trim_prefix("mech:")]
+		_showcase_panel.visible = true
+		_showcase_title.text = words[0]
+		_showcase_text.text = words[1]
+		return
 	var entry := ShopCatalog.upgrade(_showcase_item)
 	# One queue entry per tier bought: with both tiers queued, the first shows tier 1, the second tier 2.
 	var tier := maxi(manager.economy.level_of(_showcase_item) - _showcase_queue.count(_showcase_item), 1)
@@ -2128,7 +2169,7 @@ func _next_showcase() -> void:
 				_showcase_text.text = "The beam now reaches further and covers more sea."
 		ShopCatalog.Kind.DINGHY:
 			_showcase_title.text = "RESCUE DINGHY READY!"
-			_showcase_text.text = "Click a lit survivor inside the orange ring: the dinghy fetches them."
+			_showcase_text.text = "The dinghy fetches whoever is in the orange ring on its own. Click a lit survivor to choose."
 		_:
 			_showcase_title.text = "%s READY!" % String(entry.get("title", "UPGRADE")).to_upper()
 			_showcase_text.text = String(entry.get("detail", ""))
@@ -2139,10 +2180,25 @@ func _advance_showcase(delta: float) -> void:
 	if not _showcase_active:
 		return
 	_showcase_time += delta
-	var kind := int(ShopCatalog.upgrade(_showcase_item).get("kind", -1))
+	var mechanic := _showcase_item.trim_prefix("mech:") if _showcase_item.begins_with("mech:") else ""
+	var kind := int(ShopCatalog.upgrade(_showcase_item).get("kind", -1)) if mechanic == "" else -1
 	var focus := Vector2(576, 324)
 	var zoom_to := 1.0
-	if kind == ShopCatalog.Kind.SPEED or kind == ShopCatalog.Kind.CAPACITY:
+	if mechanic != "":
+		match mechanic:
+			"whirlpool":
+				focus = manager.active_whirlpools()[0].global_position if not manager.active_whirlpools().is_empty() else focus
+				zoom_to = 1.8
+			"engine":
+				focus = boat.global_position.lerp(_nearest_rock_to(boat.global_position), 0.5)
+				zoom_to = 1.6
+			"flares":
+				focus = manager.survivors[0].global_position if not manager.survivors.is_empty() else focus
+				zoom_to = 1.5
+			"dark", "night":
+				focus = lighthouse.global_position
+				zoom_to = 1.5
+	elif kind == ShopCatalog.Kind.SPEED or kind == ShopCatalog.Kind.CAPACITY:
 		focus = boat.global_position
 		zoom_to = 2.0 if kind == ShopCatalog.Kind.SPEED else 1.5
 	elif kind == ShopCatalog.Kind.LIGHT:
@@ -2155,9 +2211,24 @@ func _advance_showcase(delta: float) -> void:
 	_camera.position = Vector2(576, 324).lerp(focus, k)
 	_camera.zoom = Vector2.ONE * lerpf(1.0, zoom_to, k)
 	_showcase_panel.modulate.a = clampf(minf(_showcase_time / 0.3, (SHOWCASE_SECONDS - _showcase_time) / 0.3), 0.0, 1.0)
+	if mechanic == "flares" and _flares != null:
+		_flares.queue_redraw()
 	if _showcase_time >= SHOWCASE_SECONDS:
 		_finish_showcase_item()
 		_next_showcase()
+
+
+func _nearest_rock_to(point: Vector2) -> Vector2:
+	var best := point
+	var best_distance := INF
+	for rock in manager.rocks:
+		if rock.position.x < -1000.0:
+			continue
+		var distance := rock.global_position.distance_to(point)
+		if distance < best_distance:
+			best_distance = distance
+			best = rock.global_position
+	return best
 
 
 func _finish_showcase_item() -> void:
@@ -2183,6 +2254,9 @@ func _end_showcase(continue_level: bool) -> void:
 
 
 func _after_showcase() -> void:
+	if _whirlpool_tip_pending and manager.round_active:
+		_whirlpool_tip_pending = false
+		_show_whirlpool_tip()
 	if manager.level.show_tour:
 		_tour.show_move_hint()
 
@@ -2563,12 +2637,17 @@ func _open_menu(width: float = MENU_WIDTH) -> void:
 	shade.color = GameArt.SHADE
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(shade)
+	# A fresh copy of the screen (game and shade) for the glass panel to blur.
+	var backdrop := BackBufferCopy.new()
+	backdrop.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	_menu.add_child(backdrop)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_menu.add_child(center)
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.x = width
 	panel.add_theme_stylebox_override("panel", GameArt.panel_style())
+	panel.material = GameArt.glass_material()
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right"]:
@@ -2672,6 +2751,8 @@ func _panel_at(rect: Rect2, color: Color) -> Panel:
 	panel.size = rect.size
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_theme_stylebox_override("panel", _style(color, GameArt.PANEL_BORDER, GameArt.PANEL_RADIUS))
+	if color.a < 1.0:
+		panel.material = GameArt.glass_material()
 	return panel
 
 

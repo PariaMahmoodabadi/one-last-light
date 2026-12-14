@@ -332,7 +332,7 @@ func _check_level_one_tour() -> void:
 
 	boat.global_position = person.global_position + Vector2(20, 0)
 	_step_tour(0.3)
-	_expect(tour.prompt_text == "Press E to pick up the survivor" and tour.prompt_alpha > 0.9, "Beside the survivor an E prompt says to pick them up")
+	_expect(tour.prompt_text == "Press Shift to pick up the survivor" and tour.prompt_alpha > 0.9, "Beside the survivor an E prompt says to pick them up")
 	boat.global_position = person.global_position + Vector2(200, 0)
 	_step_tour(0.3)
 	_expect(tour.prompt_text == "", "Out of range the prompt goes away")
@@ -354,7 +354,7 @@ func _check_level_one_tour() -> void:
 	main.call("_process", STEP)
 	_expect(not harbor.calling, "In the harbor the blinking stops")
 	_step_tour(0.3)
-	_expect(tour.prompt_text == "Press E to drop off the survivor", "Back at the harbor an E prompt says to drop them off")
+	_expect(tour.prompt_text == "Press Shift to drop off the survivor", "Back at the harbor an E prompt says to drop them off")
 	main.call("_toggle_pause")
 	main.call("_advance_tour", STEP)
 	_expect(not tour.visible, "The tour is hidden while paused")
@@ -470,7 +470,7 @@ func _check_notice_line() -> void:
 	var short := "Delivered 1 to the harbor."
 	var long := "Survivor 03 aboard. Oxygen secured. 2/2 seats occupied."
 	var in_range := true
-	for message in [short, aim, long, "You lost a life. Keep going: one more loss ends the game.", "Boat full. Return to the harbor and press E to unload."]:
+	for message in [short, aim, long, "You lost a life. Keep going: one more loss ends the game.", "Boat full. Return to the harbor and press Shift to unload."]:
 		var seconds: float = main.call("reading_seconds", message)
 		in_range = in_range and seconds >= 5.0 and seconds <= 7.0
 	_expect(in_range, "Every gameplay notice stays between 5 and 7 seconds")
@@ -893,7 +893,7 @@ func _check_prompt_placement() -> void:
 	boat.global_position = person.global_position + Vector2(24, 0)
 	_step_tour(0.3)
 	var prompt := tour.prompt_rect()
-	_expect(tour.prompt_text == "Press E to pick up the survivor" and prompt.end.y <= boat.global_position.y and not prompt.intersects(person.readout_rect()),
+	_expect(tour.prompt_text == "Press Shift to pick up the survivor" and prompt.end.y <= boat.global_position.y and not prompt.intersects(person.readout_rect()),
 		"Beside a survivor the pickup prompt sits over the boat as before, clear of their AIR readout")
 	boat.global_position = person.global_position + Vector2(0, 30)
 	_step_tour(STEP)
@@ -912,7 +912,7 @@ func _check_prompt_placement() -> void:
 	boat.global_position = harbor.global_position
 	_step_tour(0.3)
 	prompt = tour.prompt_rect()
-	_expect(tour.prompt_text == "Press E to drop off the survivor" and not prompt.intersects(harbor.sign_rect()) and TourOverlay.SEA.encloses(prompt),
+	_expect(tour.prompt_text == "Press Shift to drop off the survivor" and not prompt.intersects(harbor.sign_rect()) and TourOverlay.SEA.encloses(prompt),
 		"At the harbor the drop-off prompt sits under the HARBOR sign without touching it")
 	sections_done += 1
 

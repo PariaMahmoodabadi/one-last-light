@@ -29,12 +29,15 @@ signal boost_applied(seconds: float)
 signal last_signal_raised(survivor: Survivor)
 ## The Rescue Dinghy took a survivor aboard / landed them at the harbor.
 signal dinghy_pickup(survivor: Survivor)
+## A survivor in the water is down to `seconds` of air (one of AIR_WARNINGS).
+signal air_warning(survivor: Survivor, seconds: int)
 signal dinghy_delivered(survivor: Survivor)
 ## The boat's centre reached a whirlpool's core: the attempt stops and the boat starts to sink.
 signal boat_sinking(whirlpool: Whirlpool)
-## The boat is under: one life is gone. game_over: that was the last one (result is BOAT_SUNK and
-## round_ended follows); otherwise the game restarts the level with the lives that are left.
-signal boat_sank(game_over: bool)
+## The whirlpool spun the boat under and it is back at its starting pier; the level goes on.
+## drowned: passengers who were aboard. Each is lost right after this signal (survivor_lost), one
+## life each.
+signal boat_sank(drowned: int)
 ## Levels 8-10: a hard rock hit damaged the engine (RescueBoat.engine_damaged).
 signal engine_damaged
 ## The engine is sound again. by_rescue: the boat took a survivor aboard (the normal repair);
@@ -45,18 +48,23 @@ enum Result { NONE, VICTORY, SURVIVOR_LOST, TIME_RAN_OUT, BOAT_SUNK }
 
 const SURVIVOR_SCENE := preload("res://scenes/survivor.tscn")
 const WHIRLPOOL_SCENE := preload("res://scenes/whirlpool.tscn")
-## Random survivor layouts tried per attempt, and whirlpool draws around each, before the level's
-## verified fallback spots are used.
-const SURVIVOR_TRIES := 8
-const WHIRLPOOL_TRIES := 48
+## Whirlpool draws around one survivor layout (each with its rock layouts).
+const WHIRLPOOL_TRIES := 10
+## A whirlpool must reach this share of its outer radius over someone's shortest way (see
+## whirlpools_on_routes): less than 1 means the way runs through its pull, not just past its rim.
+const WHIRLPOOL_ON_ROUTE := 0.9
 ## Random rock layouts tried per attempt (each with its survivor and whirlpool draws) before the
 ## verified fallback (the scene's rocks, the level file's survivors, whirlpool_fallback).
 const ROCK_TRIES := 40
+## Rock layouts tried around one survivor layout before new survivors are drawn.
+const ROCKS_PER_SURVIVOR_LAYOUT := 3
 ## Room beside every rock and whirlpool keep-out that fair routes leave (see configure).
 const ROUTE_MARGIN := 16.0
 ## A whirlpool may lengthen the route to a survivor to at most this share of the route among the
 ## rocks alone (or SurvivorLayout.DETOUR × the straight line, which the air budgets already allow).
-const WHIRLPOOL_DETOUR := 1.15
+## Whirlpools sit on the way to the survivors (WhirlpoolLayout.place_on_paths), so going round one is
+## part of the trip: up to 30% longer than among the rocks alone.
+const WHIRLPOOL_DETOUR := 1.3
 
 @export var economy: RescueEconomy = RescueEconomy.new()
 @export var levels: Array[LevelDefinition] = [
@@ -70,6 +78,11 @@ const WHIRLPOOL_DETOUR := 1.15
 	preload("res://resources/levels/level_8.tres"),
 	preload("res://resources/levels/level_9.tres"),
 	preload("res://resources/levels/level_10.tres"),
+	preload("res://resources/levels/level_11.tres"),
+	preload("res://resources/levels/level_12.tres"),
+	preload("res://resources/levels/level_13.tres"),
+	preload("res://resources/levels/level_14.tres"),
+	preload("res://resources/levels/level_15.tres"),
 ]
 @export var boat_spawn: Vector2 = Vector2(1020, 342)
 ## Every attempt scatters the survivors at random (see SurvivorLayout). Off: the level file's spots.
@@ -94,6 +107,8 @@ var hazard_layout_source: String = ""
 var accidents: int = 0
 ## The boat is going under (between boat_sinking and boat_sank).
 var sinking: bool = false
+## True while the passengers of a boat caught by a whirlpool are being drowned (for the messages).
+var whirlpool_drowning: bool = false
 var _hazard_routes: RoutePlanner
 var _rock_routes: RoutePlanner
 var clock := LevelClock.new()
@@ -131,9 +146,21 @@ var _scene_rocks: Array = []
 ## The boat's sail-in path (set by main), which rocks keep clear of.
 var arrival_path: PackedVector2Array = PackedVector2Array()
 var campaign_complete: bool = false
-## The Oxygen Boost is brought into this attempt (the player said yes before the level).
+## A boost charge is added to this attempt (the "+" on the boost button) and not used yet.
 var boost_armed: bool = false
+## A charge was used in this attempt (for the summary; more may still be added in the same level).
+var boost_used_this_attempt: bool = false
+## Seconds of air at which the Oxygen Boost reminds the player (air_warning), highest first.
+const AIR_WARNINGS: Array[int] = [30, 15]
+## Engine health lost per hard rock hit with the starting engine, and how much less per engine tier.
+const ENGINE_HIT_DAMAGE := 0.25
+const ENGINE_HIT_UPGRADE_SAVING := 0.05
+## Per survivor id: the lowest AIR_WARNINGS mark already announced in this attempt.
+var _air_warned: Dictionary = {}
 const BOOST_SECONDS := 15.0
+## Where the Oxygen Boost button sits over the chart (main: BoostButton at 36, 452), with a margin:
+## no rock is placed under it.
+const BOOST_BUTTON_AREA := Rect2(28, 444, 92, 102)
 var _warning_cooldown: float = 0.0
 var layout: SurvivorLayout
 ## How dark the sea is right now (0 = clear night). Follows the level's ramp while the round runs.
@@ -243,7 +270,7 @@ func load_level(index: int) -> void:
 	level_stars = 0
 	level_points = 0
 	any_critical = false
-	boost_armed = false
+	_refund_boost()
 	countdown_pending = false
 	_clear_win_report()
 	clock.reset(level.time_limit)
@@ -306,6 +333,8 @@ func _process(delta: float) -> void:
 			continue
 		var near_boat := boat.global_position.distance_to(survivor.global_position) <= boat.proximity_radius
 		survivor.update_visibility(near_boat or lighthouse.is_illuminated(survivor.global_position), delta)
+	_auto_send_dinghy()
+	_check_air_warnings()
 
 
 ## Prepare and begin in one step. The game UI calls the two halves separately so a short
@@ -323,6 +352,9 @@ func start_round() -> void:
 func prepare_round(after_accident: bool = false) -> void:
 	if not after_accident:
 		accidents = 0
+	_refund_boost() # Each attempt starts with the boost not added; the player adds it again.
+	boost_used_this_attempt = false
+	_air_warned.clear()
 	sinking = false
 	round_active = false
 	result = Result.NONE
@@ -380,31 +412,24 @@ func try_interact() -> void:
 		delivered_count += count
 		notification.emit("Delivered %d to the harbor." % count, "success")
 		survivors_delivered.emit(count)
-		if boat.engine_damaged and active_count() == 0:
-			# Completion-safe repair: nobody is in the water, so no rescue could ever fix the engine.
-			# (A last signal still to go up would then be reached at full speed.)
-			_repair_engine(false)
 		state_changed.emit()
 		_check_round_completion()
 		return
 	if boat.is_full():
-		_feedback("Boat full. Return to the harbor and press E to unload.", "warning")
+		_feedback("Boat full. Return to the harbor and press Shift to unload.", "warning")
 		boat_full_refused.emit()
 		return
 	var nearest := nearest_survivor()
 	if nearest == null:
-		_feedback("Steer within the pickup ring of a survivor and press E.", "info")
+		_feedback("Steer within the pickup ring of a survivor and press Shift.", "info")
 		return
 	var late := nearest.is_critical()
 	if boat.try_board(nearest):
 		if late:
 			any_critical = true
 		notification.emit("Survivor %02d aboard. Oxygen secured. %d/%d seats occupied." % [nearest.survivor_id, boat.passengers.size(), boat.capacity], "success")
-		# The boat's own successful rescue (ACTIVE -> ON_BOAT) is what repairs a damaged engine. A
-		# refused pickup (boat full, nobody in the ring) returns above and repairs nothing.
-		engine_repaired_by_pickup = boat.engine_damaged
-		if boat.engine_damaged:
-			_repair_engine(true)
+		# A rescue no longer repairs the engine: the damage stays for the rest of the attempt.
+		engine_repaired_by_pickup = false
 		survivor_boarded.emit(nearest)
 		state_changed.emit()
 
@@ -412,7 +437,7 @@ func try_interact() -> void:
 ## The speed a last signal's air is fitted for: the starting boat's, and on levels with engine damage
 ## the damaged one (the boat may be, or become, damaged on the way out).
 func _signal_speed() -> float:
-	return boat.base_speed * (level.engine_damage_speed if level.engine_damage else 1.0)
+	return boat.base_speed * (lerpf(level.engine_damage_speed, 1.0, 0.5) if level.engine_damage else 1.0)
 
 
 func _repair_engine(by_rescue: bool) -> void:
@@ -426,9 +451,14 @@ func _repair_engine(by_rescue: bool) -> void:
 
 func _on_engine_damage_changed(damaged: bool) -> void:
 	if damaged and round_active:
-		notification.emit("ENGINE DAMAGED! Speed reduced until your next rescue.", "danger")
+		notification.emit("ENGINE HIT! Engine at %d%%: the boat is slower for the rest of this level. Steer clear of rocks; the Boat Engine upgrade softens each hit." % engine_percent(), "danger")
 		engine_damaged.emit()
 		state_changed.emit()
+
+
+## Engine health in whole percent (100 = sound).
+func engine_percent() -> int:
+	return roundi(boat.engine_health * 100.0)
 
 
 func nearest_survivor() -> Survivor:
@@ -485,35 +515,27 @@ func context_hint() -> String:
 	if not round_active:
 		return ""
 	if harbor.contains_point(boat.global_position) and not boat.passengers.is_empty():
-		return "Press E to Unload  ·  %d aboard" % boat.passengers.size()
+		return "Press Shift to Unload  ·  %d aboard" % boat.passengers.size()
 	if boat.is_full():
-		return "BOAT FULL  ·  Return to the harbor on the right and press E"
+		return "BOAT FULL  ·  Return to the harbor on the right and press Shift"
 	var nearest := nearest_survivor()
 	if nearest != null:
-		return "Press E to Rescue  ·  air left %s" % nearest.air_text()
-	return "WASD / arrows  Move     Mouse  Aim light     E  Rescue / unload     Esc  Pause"
+		return "Press Shift to Rescue  ·  air left %s" % nearest.air_text()
+	return "WASD / arrows  Move     Mouse  Aim light     Shift  Rescue / unload     Esc  Pause"
 
 
 ## --- Campaign flow -------------------------------------------------------------------------
 
-## This attempt's whirlpools and survivors. Without whirlpools: a fresh random survivor layout, or
-## the level file's if none fits (or randomising is off), exactly as before whirlpools existed.
-## With whirlpools: the survivors are drawn exactly as without them, then the whirlpools are placed
-## around them (WhirlpoolLayout, which keeps them out of every pull), and the pair is kept only if
-## every survivor can still be reached without a long detour (whirlpool_layout_fair). That is tried
-## SURVIVOR_TRIES × WHIRLPOOL_TRIES times at most. If no draw fits every whirlpool, the best fair
-## draw with fewer is used (the others sit this attempt out, hidden and without pull), so the
-## survivors keep their fitted air. Only if no random survivor layout fits at all (as without
-## whirlpools) do the level file's survivors and the level's verified fallback spots come in.
-## One attempt's sea, generated jointly from one seed: the rocks first (RockLayout), then the
-## survivors on the open water between them (SurvivorLayout), then the whirlpools clear of both
-## (WhirlpoolLayout), and finally the whole layout is checked on the real geometry: every survivor
-## reachable by a collision-free route that keeps out of every pull and is short enough for the air
-## budget's planning model (whirlpool_layout_fair). A draw that fails any rule is thrown away and
-## drawn again: SURVIVOR_TRIES × WHIRLPOOL_TRIES per rock layout, ROCK_TRIES rock layouts. Every
-## hazard count is kept exactly: there is no mode with fewer rocks or whirlpools. Only if nothing
-## fits does the verified fallback (the scene's rocks, the level file's survivors and fallback
-## whirlpool spots, same counts) take over; that is reported (push_warning, layout_fallbacks).
+## One attempt's sea, generated jointly from one seed: the survivors first (SurvivorLayout, on a sea
+## without rocks), then the whirlpools on the way out to them (WhirlpoolLayout.place_on_paths), then
+## the rocks scattered around the survivors (RockLayout.place_near, clear of the whirlpools), so every
+## hazard is where the rescues happen. Finally the whole layout is checked on the real geometry:
+## every survivor reachable by a collision-free route that keeps out of every pull and is short
+## enough for the air budget's planning model (whirlpool_layout_fair). A draw that fails any rule is
+## thrown away and drawn again (ROCK_TRIES survivor layouts, WHIRLPOOL_TRIES × ROCKS_PER_SURVIVOR_LAYOUT
+## hazard draws on each). Every hazard count is kept exactly. Only if nothing fits does the verified
+## fallback (the scene's rocks, the level file's survivors and fallback whirlpool spots, same counts)
+## take over; that is reported (push_warning, layout_fallbacks).
 func _lay_out_attempt() -> void:
 	layout_seed = next_layout_seed if next_layout_seed >= 0 else int(layout.rng.randi() & 0x7fffffff)
 	next_layout_seed = -1
@@ -521,12 +543,19 @@ func _lay_out_attempt() -> void:
 	layout.rng.seed = hash([layout_seed, level.level_number])
 	layout_rock_draws = 0
 	if randomize_layouts:
-		for rock_try in range(ROCK_TRIES):
-			layout_rock_draws += 1
-			if not rock_layout.place(rocks, mini(level.rock_count, rocks.size()), rock_context()):
+		# The survivors come first, on a sea without rocks; then the whirlpools on the way out to them
+		# (WhirlpoolLayout.place_on_paths), then the rocks scattered around them (RockLayout.place_near,
+		# clear of the whirlpools). The hazards are where the rescues are, never all in one corner or
+		# far from everyone.
+		for survivor_try in range(ROCK_TRIES):
+			_park_rocks()
+			var pairs := _random_pairs()
+			if pairs.size() != level.survivors.size():
 				continue
-			_rocks_moved()
-			if _draw_survivors_and_whirlpools():
+			var positions: Array = []
+			for pair: Dictionary in pairs:
+				positions.append(pair["position"])
+			if _draw_hazards(pairs, positions):
 				hazard_layout_source = "random"
 				return
 		layout_fallbacks += 1
@@ -537,30 +566,43 @@ func _lay_out_attempt() -> void:
 	_scatter_survivors([])
 
 
-## Survivors, then whirlpools, on the rocks just placed. True when a layout passed every rule (the
-## survivors and whirlpools are then in place).
-func _draw_survivors_and_whirlpools() -> bool:
+## Moves every rock off the chart (and out of every clearance check), so the survivors can be drawn
+## on open water before the rocks are placed around them.
+func _park_rocks() -> void:
+	for index in range(rocks.size()):
+		rocks[index].position = Vector2(-4000.0 - 200.0 * index, -4000.0)
+	_rocks_moved()
+
+
+## The whirlpools on the way to the survivors just drawn, then the rocks around those survivors. True
+## when a layout passed every rule (survivors, whirlpools and rocks are then in place).
+func _draw_hazards(pairs: Array, positions: Array) -> bool:
 	var gap := whirlpools[0].outer_radius() + WhirlpoolLayout.SURVIVOR_MARGIN if not whirlpools.is_empty() else 0.0
-	for attempt in range(SURVIVOR_TRIES):
-		var pairs := _random_pairs()
-		if pairs.size() != level.survivors.size():
-			return false # These rocks leave no room for the survivors: draw new rocks.
-		var positions: Array = []
-		for pair: Dictionary in pairs:
-			positions.append(pair["position"])
-		if whirlpools.is_empty():
-			_set_whirlpool_spots([])
-			if whirlpool_layout_fair(positions):
-				_scatter_survivors(pairs)
-				return true
-			continue
-		for draw in range(WHIRLPOOL_TRIES):
-			var spots := whirlpool_layout.place(whirlpools.size(), harbor.global_position, positions, gap)
+	# The open-sea ways to these survivors (the rocks are parked), for the cheap early check below.
+	var open_ways: Array = []
+	if not whirlpools.is_empty():
+		for point: Vector2 in positions:
+			open_ways.append(_rock_routes.route(boat_spawn, point))
+	for draw in range(WHIRLPOOL_TRIES):
+		var spots: Array = []
+		if not whirlpools.is_empty():
+			_park_rocks()
+			_rock_routes.invalidate()
+			spots = whirlpool_layout.place_on_paths(whirlpools.size(), harbor.global_position, boat_spawn, positions, gap)
 			if spots.size() != whirlpools.size():
 				continue # Every whirlpool, or none of this draw.
-			_set_whirlpool_spots(spots)
+		_set_whirlpool_spots(spots)
+		if not spots.is_empty() and not whirlpools_on_routes(positions, open_ways):
+			continue # Checked early on the open sea (cheap); checked again with the rocks below.
+		for rock_try in range(ROCKS_PER_SURVIVOR_LAYOUT):
+			layout_rock_draws += 1
+			var context := rock_context(positions)
+			context["whirlpools"] = spots
+			if not rock_layout.place_near(rocks, mini(level.rock_count, rocks.size()), context, positions, boat_spawn):
+				continue
+			_rocks_moved()
 			if whirlpool_layout_fair(positions):
-				_scatter_survivors(_fit_air_on_routes(pairs))
+				_scatter_survivors(_fit_air_on_routes(pairs) if not whirlpools.is_empty() else pairs)
 				return true
 	return false
 
@@ -599,12 +641,12 @@ func _start_wait() -> float:
 	return WAIT_MOUSE_SECONDS + level.boat_delay_after_mouse + WAIT_SAIL_IN_SECONDS if level.boat_waits_for_mouse else 0.0
 
 
-## What a rock must keep clear of (RockLayout.valid).
-func rock_context() -> Dictionary:
-	var blocked: Array[Rect2] = [GameArt.HEADER_RECT, Rect2(GameArt.HEADER_RECT.position.x, 582, GameArt.HEADER_RECT.size.x, 55)]
+## What a rock must keep clear of (RockLayout.valid). survivors: this attempt's survivor spots.
+func rock_context(survivor_spots: Array = []) -> Dictionary:
+	var blocked: Array[Rect2] = [GameArt.HEADER_RECT, Rect2(GameArt.HEADER_RECT.position.x, 582, GameArt.HEADER_RECT.size.x, 55), BOOST_BUTTON_AREA]
 	if level != null and level.show_mouse_cue:
 		blocked.append(SurvivorLayout.CUE_AREA)
-	return {"harbor": harbor.global_position, "island": lighthouse.art_rect(), "arrival": arrival_path, "blocked": blocked}
+	return {"harbor": harbor.global_position, "island": lighthouse.art_rect(), "arrival": arrival_path, "blocked": blocked, "survivors": survivor_spots}
 
 
 ## Rocks moved or resized: physics sees them now (not at the next frame), and the route graphs
@@ -658,6 +700,8 @@ func active_whirlpools() -> Array[Whirlpool]:
 ## by a route that keeps clear of each pull, and that route is at most WHIRLPOOL_DETOUR times the
 ## route among the rocks alone (or within the DETOUR the air budgets already allow for).
 func whirlpool_layout_fair(points: Array) -> bool:
+	if not whirlpools_on_routes(points):
+		return false
 	_hazard_routes.set_keep_out(WhirlpoolLayout.route_keep_out(active_whirlpools()))
 	for point: Vector2 in points:
 		var around := _route_length(_hazard_routes, boat_spawn, point)
@@ -671,6 +715,37 @@ func whirlpool_layout_fair(points: Array) -> bool:
 		if around > maxf(among_rocks * WHIRLPOOL_DETOUR, boat_spawn.distance_to(point) * SurvivorLayout.DETOUR):
 			return false
 	return true
+
+
+## Every whirlpool is a real obstacle on the way to someone: its pull (WHIRLPOOL_ON_ROUTE of its
+## outer radius) reaches over the shortest way among the rocks from the berth to at least one
+## survivor, so the player must steer around it instead of never meeting it.
+## ways: the routes already known (one per point); otherwise they are planned among the rocks.
+func whirlpools_on_routes(points: Array, ways: Array = []) -> bool:
+	if ways.size() != points.size():
+		ways = []
+		for point: Vector2 in points:
+			ways.append(_rock_routes.route(boat_spawn, point))
+	for whirlpool in active_whirlpools():
+		var reach := whirlpool.outer_radius() * WHIRLPOOL_ON_ROUTE
+		var met := false
+		for way: PackedVector2Array in ways:
+			if _distance_to_route(way, boat_spawn, whirlpool.global_position) <= reach:
+				met = true
+				break
+		if not met:
+			return false
+	return true
+
+
+## Distance from a point to the polyline start → path[0] → path[1] ….
+static func _distance_to_route(path: PackedVector2Array, start: Vector2, point: Vector2) -> float:
+	var best := INF
+	var at := start
+	for next in path:
+		best = minf(best, Geometry2D.get_closest_point_to_segment(point, at, next).distance_to(point))
+		at = next
+	return best
 
 
 ## Length of the route from a to b, or -1 if there is none.
@@ -708,9 +783,14 @@ func _scatter_survivors(pairs: Array) -> void:
 	var specs := level.survivors
 	for index in range(survivors.size()):
 		if index < pairs.size():
-			survivors[index].configure(pairs[index]["position"], pairs[index]["oxygen"])
+			survivors[index].configure(pairs[index]["position"], scaled_air(pairs[index]["oxygen"]))
 		else:
-			survivors[index].configure(specs[index].position, specs[index].oxygen_seconds)
+			survivors[index].configure(specs[index].position, scaled_air(specs[index].oxygen_seconds))
+
+
+## A fitted air budget cut to the level's air_scale (whole seconds).
+func scaled_air(seconds: float) -> float:
+	return seconds if level.air_scale >= 1.0 else ceilf(seconds * level.air_scale)
 
 
 ## What the level asks of the random layout (all defaults in Levels 1-5).
@@ -738,6 +818,8 @@ func apply_upgrades() -> void:
 	boat.apply_upgrades(economy.capacity, economy.speed_level)
 	boat.engine_damage_enabled = level != null and level.engine_damage
 	boat.damage_speed_multiplier = level.engine_damage_speed if level != null else 1.0
+	# Each hit costs 25 % of the engine; every Boat Engine tier makes the hull and engine 5 % tougher.
+	boat.damage_per_hit = ENGINE_HIT_DAMAGE - ENGINE_HIT_UPGRADE_SAVING * economy.speed_level
 	lighthouse.apply_light_level(economy.light_level)
 	if dinghy != null:
 		dinghy.enabled = economy.has_dinghy
@@ -762,7 +844,7 @@ func _check_last_signal() -> void:
 			dormant.append(survivor)
 	for survivor in dormant:
 		var air := SurvivorLayout.fit_signal_air(survivor.base_oxygen, boat.global_position, survivor.global_position, harbor.global_position, _signal_speed(), level.search_seconds)
-		survivor.awaken(air)
+		survivor.awaken(scaled_air(air))
 		last_signal_raised.emit(survivor)
 		notification.emit("A last signal! Someone is still out there · air %s." % survivor.air_text(), "warning")
 	if not dormant.is_empty():
@@ -785,6 +867,37 @@ func dispatch_dinghy(survivor: Survivor) -> bool:
 	notification.emit("Dinghy launched for survivor %02d." % survivor.survivor_id, "info")
 	state_changed.emit()
 	return true
+
+
+## Someone in the water just went under 30 s (then 15 s) of air: air_warning, once per mark and
+## survivor, so the boost button can blink and shake while the player can still save them.
+func _check_air_warnings() -> void:
+	for survivor in survivors:
+		if survivor.state != Survivor.State.ACTIVE:
+			continue
+		var done: int = _air_warned.get(survivor.survivor_id, 1 << 20)
+		for mark in AIR_WARNINGS:
+			if mark < done and survivor.oxygen_remaining <= float(mark) and survivor.oxygen_remaining > 0.0:
+				_air_warned[survivor.survivor_id] = mark
+				air_warning.emit(survivor, mark)
+				break
+
+
+## The dinghy also works on its own: while it waits at the dock, it sets out for the survivor inside
+## its orange ring who has the least air left (seen or not), so nobody drowns within its reach while
+## it sits idle. A click on a lit survivor still sends it to that person instead.
+func _auto_send_dinghy() -> void:
+	if dinghy == null or not dinghy.enabled or not dinghy.is_docked() or get_tree().paused or sinking:
+		return
+	var best: Survivor = null
+	for survivor in survivors:
+		if survivor.state != Survivor.State.ACTIVE or survivor.global_position.distance_to(dinghy.harbor_center) > RescueDinghy.RANGE:
+			continue
+		if best == null or survivor.oxygen_remaining < best.oxygen_remaining:
+			best = survivor
+	if best != null and dinghy.dispatch(best, true):
+		notification.emit("The dinghy sets out for survivor %02d on its own." % best.survivor_id, "info")
+		state_changed.emit()
 
 
 func _on_dinghy_pickup(survivor: Survivor) -> void:
@@ -861,15 +974,40 @@ func rate_attempt() -> int:
 ## and someone alive in the water to give the air to. Survivors aboard, home or lost do not count,
 ## and neither does a last signal that has not gone up yet.
 func can_use_boost() -> bool:
-	return round_active and boost_armed and economy.has_boost and active_count() > 0
+	return round_active and boost_armed and active_count() > 0
 
 
-## Uses the armed Oxygen Boost: +15 s for every survivor still in the water. Once per campaign. With
-## nobody in the water it does nothing and the boost is kept for later.
+## The "+" on the boost button: one of the bought charges is added to this level (from its countdown
+## on). Refused with no charge left or when one is already added. After using one, the player may
+## add another in the same level (all three charges in one level if they want).
+func can_arm_boost() -> bool:
+	return not boost_armed and economy.has_boost and (round_active or countdown_pending)
+
+
+func arm_boost() -> bool:
+	if not can_arm_boost() or not economy.use_boost():
+		return false
+	boost_armed = true
+	notification.emit("Oxygen Boost added to this level. Click it when someone's air runs low.", "success")
+	state_changed.emit()
+	return true
+
+
+## An added charge that was never used goes back to the player (the attempt ended, was retried or
+## left), so a charge is only ever spent by really using it.
+func _refund_boost() -> void:
+	if boost_armed:
+		boost_armed = false
+		economy.refund_boost()
+
+
+## Uses the boost added to this level: +15 s for every survivor still in the water. With nobody in
+## the water it does nothing and the boost stays added.
 func activate_boost() -> bool:
-	if not can_use_boost() or not economy.use_boost():
+	if not can_use_boost():
 		return false
 	boost_armed = false
+	boost_used_this_attempt = true
 	for survivor in survivors:
 		survivor.add_oxygen(BOOST_SECONDS)
 	boost_applied.emit(BOOST_SECONDS)
@@ -910,6 +1048,7 @@ func select_level(number: int) -> bool:
 
 ## Leaving a level for the map: stops everything without a result (no stars, no failure screen).
 func abort_round() -> void:
+	_refund_boost()
 	_set_running(false)
 	result = Result.NONE
 	countdown_pending = false
@@ -918,6 +1057,7 @@ func abort_round() -> void:
 
 ## The level map is open: nothing runs and nothing is pending, so the shop may open there.
 func return_to_map() -> void:
+	_refund_boost()
 	if round_active:
 		_set_running(false)
 	result = Result.NONE
@@ -932,6 +1072,7 @@ func replay_level() -> void:
 
 ## Intentional full reset: stars, upgrades, totals and progress.
 func restart_campaign() -> void:
+	boost_armed = false
 	economy.reset_campaign()
 	campaign_complete = false
 	load_level(0)
@@ -953,6 +1094,7 @@ func _end_round(outcome: Result) -> void:
 		return
 	result = outcome
 	countdown_pending = false
+	_refund_boost()
 	_set_running(false)
 	if outcome == Result.VICTORY:
 		level_stars = rate_attempt()
@@ -989,37 +1131,39 @@ func _set_running(running: bool) -> void:
 
 
 ## --- Whirlpool accidents -----------------------------------------------------------------------
-## The boat reached an eye. The attempt stops at once (no oxygen, clock, beam or dinghy runs while it
-## sinks) and the boat goes under. Survivors aboard are not drowned: the restart puts everyone
-## back in the water, so no survivor_lost is ever emitted for them.
+## The boat reached an eye. The level keeps running (the survivors in the water keep using their air:
+## the lost time is the penalty) while the boat spins into the eye with its controls off.
 func _start_sinking(whirlpool: Whirlpool) -> void:
 	if sinking or not round_active:
 		return
 	sinking = true
-	_set_running(false)
 	boat.start_sinking(whirlpool.global_position)
 	for each in whirlpools:
 		each.pulling = false
-	notification.emit("The whirlpool pulled your boat under!", "danger")
+	notification.emit("The whirlpool caught your boat!", "danger")
 	boat_sinking.emit(whirlpool)
 	state_changed.emit()
 
 
-## The sinking animation ended: exactly one life is gone. With none left the level is lost (the
-## GAME LOST screen); otherwise the game restarts the level (prepare_round(true)).
+## The spin ended: the boat is back at its starting pier (boat_spawn) and the level goes on. The boat
+## itself costs no life, but everyone who was aboard fell into the water and drowned: each of them is
+## a lost survivor and costs one life, like anyone whose air runs out.
 func _on_boat_sank() -> void:
 	if not sinking:
 		return
 	sinking = false
-	accidents += 1
-	var game_over := lost_count + accidents > level.allowed_losses
-	if game_over:
-		result = Result.BOAT_SUNK
-		countdown_pending = false
+	var drowned: Array[Survivor] = boat.passengers.duplicate()
+	boat.reset_boat(boat_spawn)
+	boat.controls_enabled = round_active
+	boat.engine_damage_armed = round_active
+	if drowned.is_empty():
+		notification.emit("The whirlpool threw your boat back to the pier.", "warning")
+	boat_sank.emit(drowned.size())
+	whirlpool_drowning = true
+	for person in drowned:
+		person.drown()
+	whirlpool_drowning = false
 	state_changed.emit()
-	boat_sank.emit(game_over)
-	if game_over:
-		round_ended.emit()
 
 
 func _on_survivor_discovered(survivor: Survivor) -> void:
@@ -1038,7 +1182,10 @@ func _on_survivor_lost(survivor: Survivor) -> void:
 		return
 	lost_count += 1
 	lost_ids.append(survivor.survivor_id)
-	notification.emit("Survivor %02d lost. Their oxygen ran out." % survivor.survivor_id, "danger")
+	if whirlpool_drowning:
+		notification.emit("Survivor %02d fell from the boat and drowned in the whirlpool." % survivor.survivor_id, "danger")
+	else:
+		notification.emit("Survivor %02d lost. Their oxygen ran out." % survivor.survivor_id, "danger")
 	state_changed.emit()
 	survivor_lost.emit(survivor)
 	_check_round_completion()

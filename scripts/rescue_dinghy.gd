@@ -6,7 +6,8 @@ extends Node2D
 ##   - one seat, and one trip at a time;
 ##   - slow: SPEED is 70% of the starting boat's speed;
 ##   - short range: only survivors within RANGE of the harbor;
-##   - only a survivor currently visible (lit by the beam or the boat) can be chosen.
+##   - a click chooses only a survivor currently visible (lit by the beam or the boat);
+##   - while docked it sets out on its own for the survivor in range with the least air left.
 ## The survivor's oxygen keeps running until the dinghy reaches them. The game manager owns the
 ## rules (counting the delivery, the rating); this node only moves, draws and reports.
 
@@ -71,22 +72,23 @@ func carrying() -> int:
 ## Why this survivor cannot be fetched right now, or "" if they can:
 ## "owned" (no dinghy), "busy" (already out), "state" (not in the water), "unseen" (not lit),
 ## "range" (too far from the harbor).
-func refusal(survivor: Survivor) -> String:
+func refusal(survivor: Survivor, automatic: bool = false) -> String:
 	if not enabled:
 		return "owned"
 	if phase != Phase.DOCKED:
 		return "busy"
 	if survivor == null or survivor.state != Survivor.State.ACTIVE:
 		return "state"
-	if not survivor.discovered:
+	if not survivor.discovered and not automatic:
 		return "unseen"
 	if survivor.global_position.distance_to(harbor_center) > RANGE:
 		return "range"
 	return ""
 
 
-func dispatch(survivor: Survivor) -> bool:
-	if refusal(survivor) != "":
+## automatic: sent by the game itself (the most urgent survivor in range), so an unlit one counts too.
+func dispatch(survivor: Survivor, automatic: bool = false) -> bool:
+	if refusal(survivor, automatic) != "":
 		return false
 	target = survivor
 	phase = Phase.OUTBOUND

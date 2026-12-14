@@ -4,8 +4,10 @@ extends Node2D
 ## Normally it sits above the boat with its tail pointing down; with tail_up it sits under the boat
 ## and points up at it (main does that when a HUD panel covers the space above).
 
-const DURATION := 1.4
-const RISE_SPEED := 22.0
+## A bubble stays at least DURATION seconds, so it can be read; a long one up to MAX_DURATION.
+const DURATION := 3.0
+const MAX_DURATION := 5.0
+const RISE_SPEED := 9.0
 const POP := 0.25 ## Pops in this much larger, then settles.
 const FONT_SIZE := 16
 
@@ -26,22 +28,28 @@ func _init(content: String = "", tint: Color = Color.WHITE) -> void:
 static func life_rect(content: String, at: Vector2, pointing_up: bool = false) -> Rect2:
 	var scale_max := 1.0 + POP
 	var width := (ThemeDB.fallback_font.get_string_size(content, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x + 20.0) * scale_max
-	var top := at.y - RISE_SPEED * DURATION - (21.0 if pointing_up else 14.0) * scale_max
+	var top := at.y - RISE_SPEED * duration_for(content) - (21.0 if pointing_up else 14.0) * scale_max
 	var bottom := at.y + (12.0 if pointing_up else 19.0) * scale_max
 	return Rect2(at.x - width * 0.5, top, width, bottom - top)
+
+
+## How long a bubble with this text stays: 3 s, plus time for a long line, at most 5 s.
+static func duration_for(content: String) -> float:
+	return clampf(DURATION + (content.length() - 18) / 10.0, DURATION, MAX_DURATION)
 
 
 func _process(delta: float) -> void:
 	elapsed += delta
 	position.y -= RISE_SPEED * delta
-	if elapsed >= DURATION:
+	if elapsed >= duration_for(text):
 		queue_free()
 		return
 	queue_redraw()
 
 
 func _draw() -> void:
-	var alpha := 1.0 - smoothstep(DURATION * 0.6, DURATION, elapsed)
+	var life := duration_for(text)
+	var alpha := 1.0 - smoothstep(life - 0.6, life, elapsed)
 	var pop := 1.0 + POP * (1.0 - smoothstep(0.0, 0.18, elapsed))
 	var font := ThemeDB.fallback_font
 	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x + 20.0

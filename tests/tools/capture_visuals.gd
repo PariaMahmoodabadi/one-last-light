@@ -162,12 +162,13 @@ func _run() -> void:
 	await _boot()
 	_open(7)
 	manager.economy.levels["boost"] = 1
+	manager.economy.boost_charges = 3
 	manager.economy.levels["dinghy"] = 1
 	manager.load_level(6)
-	main.call("_ask_boost")
+	main.call("_begin_level_intro")
 	await _wait(0.2)
-	await _shot("15_boost_question")
-	main.call("_answer_boost", true)
+	await _shot("15_boost_add_button")
+	main.call("_on_boost_add_pressed")
 	while main.get("_intro_active") == true:
 		await process_frame
 	if main.get("_showcase_active") == true:

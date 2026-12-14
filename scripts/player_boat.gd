@@ -40,11 +40,19 @@ var speed_multiplier: float = 1.0
 var engine_damage_enabled: bool = false
 ## The game manager arms damage only while an attempt runs (controls_enabled).
 var engine_damage_armed: bool = false
-## The damaged speed as a share of the upgraded speed (LevelDefinition.engine_damage_speed).
-var damage_speed_multiplier: float = 0.75
-## The engine is damaged: the boat sails at damage_speed_multiplier of its upgraded speed until
-## repair_engine(). A second hit while damaged changes nothing (no stacking).
-var engine_damaged: bool = false
+## The speed of a wrecked engine (0 % health) as a share of the upgraded speed
+## (LevelDefinition.engine_damage_speed). Between 100 % and 0 % health the speed falls in a line.
+var damage_speed_multiplier: float = 0.5
+## Engine health, 1.0 = sound. Every hard rock hit takes damage_per_hit off; the boat gets slower
+## with each hit. Nothing repairs it during a level (a new attempt starts sound): the Boat Engine
+## upgrade makes the boat faster and every hit hurt less.
+var engine_health: float = 1.0
+## Health lost per hit (the manager sets it from the engine upgrade: 25 %, 20 %, 15 %).
+var damage_per_hit: float = 0.25
+## The engine has taken at least one hit.
+var engine_damaged: bool:
+	get:
+		return engine_health < 0.999
 var _impact_cooldown: float = 0.0
 ## Physics seconds since the scene started, and when each rock (instance id) was last touched.
 var _physics_clock: float = 0.0
@@ -119,7 +127,13 @@ func _physics_process(delta: float) -> void:
 
 ## The speed the keys drive the boat at: base × engine upgrade × damage (when damaged).
 func effective_speed() -> float:
-	return base_speed * speed_multiplier * (damage_speed_multiplier if engine_damaged else 1.0)
+	return base_speed * speed_multiplier * engine_speed_share()
+
+
+## The share of the upgraded speed the engine still gives: 1.0 when sound, damage_speed_multiplier
+## when wrecked.
+func engine_speed_share() -> float:
+	return lerpf(damage_speed_multiplier, 1.0, clampf(engine_health, 0.0, 1.0))
 
 
 ## Only real rocks count (not the chart's edges, the island, the harbor or anything else), and only
@@ -140,18 +154,18 @@ func _check_rock_impact(approach: Vector2) -> void:
 		return
 	_impact_cooldown = IMPACT_COOLDOWN
 	rock_hit.emit(strongest)
-	if engine_damage_enabled and engine_damage_armed and not engine_damaged:
-		engine_damaged = true
+	if engine_damage_enabled and engine_damage_armed and engine_health > 0.0:
+		engine_health = maxf(snappedf(engine_health - damage_per_hit, 0.01), 0.0)
 		_damage_flash = 0.45
 		engine_damage_changed.emit(true)
 		queue_redraw()
 
 
-## Back to the full upgraded speed (the next rescue, a restart). Does nothing if not damaged.
+## Back to a sound engine (a new attempt or level). Does nothing if not damaged.
 func repair_engine() -> void:
 	if not engine_damaged:
 		return
-	engine_damaged = false
+	engine_health = 1.0
 	engine_damage_changed.emit(false)
 	queue_redraw()
 

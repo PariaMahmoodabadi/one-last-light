@@ -5,8 +5,8 @@ extends RefCounted
 ## boat, the lighthouse and the dinghy read their effect from that level.
 ##
 ## Three upgrades have two tiers (TIERED): each tier is bought on its own, the next one costs more,
-## and the card shows LEVEL n/2 until MAX LEVEL. The Oxygen Boost is a single-use item (CONSUMABLE,
-## once per campaign) and the Rescue Dinghy a permanent single purchase (PERMANENT).
+## and the card shows LEVEL n/2 until MAX LEVEL. The Oxygen Boost is a pack of three charges (CONSUMABLE,
+## used whenever the player likes; a new pack is sold once all three are spent) and the Rescue Dinghy a permanent single purchase (PERMANENT).
 ##
 ## unlock_level is first availability only: the category appears in the shop when that level is
 ## unlocked (the first win of the level before it). After that a tier can be bought whenever the
@@ -23,25 +23,25 @@ const SHOP_UNLOCK_LEVEL := 3
 const UPGRADES := [
 	{"id": "capacity", "kind": Kind.CAPACITY, "type": Type.TIERED, "title": "Boat Capacity",
 		"detail": "Carry more survivors on every trip.", "unlock_level": 3,
-		"tiers": [300, 450], "tier_names": ["Extra Seat", "Third Seat"],
+		"tiers": [450, 700], "tier_names": ["Extra Seat", "Third Seat"],
 		"current": ["1 survivor", "2 survivors", "3 survivors"],
 		"next": ["Carry 2 survivors", "Carry 3 survivors"]},
 	{"id": "engine", "kind": Kind.SPEED, "type": Type.TIERED, "title": "Boat Engine",
-		"detail": "A faster boat for every trip.", "unlock_level": 4,
-		"tiers": [300, 400], "tier_names": ["Faster Engine", "Turbo Engine"],
+		"detail": "A faster boat; every rock hit hurts the engine less.", "unlock_level": 5,
+		"tiers": [450, 650], "tier_names": ["Faster Engine", "Turbo Engine"],
 		"current": ["standard speed", "+18% speed", "+36% speed"],
 		"next": ["+18% speed", "+36% total speed"]},
 	{"id": "light", "kind": Kind.LIGHT, "type": Type.TIERED, "title": "Lighthouse Power",
-		"detail": "A longer, wider beam through the night.", "unlock_level": 6,
-		"tiers": [200, 300], "tier_names": ["Brighter Lighthouse", "Lighthouse Lens"],
+		"detail": "A longer, wider beam through the night.", "unlock_level": 7,
+		"tiers": [350, 550], "tier_names": ["Brighter Lighthouse", "Lighthouse Lens"],
 		"current": ["standard beam", "brighter beam", "lens beam"],
 		"next": ["Brighter, wider beam", "Lens: cuts the darkest night"]},
 	{"id": "boost", "kind": Kind.BOOST, "type": Type.CONSUMABLE, "title": "Oxygen Boost",
-		"detail": "+15 seconds of oxygen", "unlock_level": 5,
-		"tiers": [400], "tier_names": ["Oxygen Boost"]},
+		"detail": "3 charges: +15 s of oxygen each, use them when you like", "unlock_level": 3,
+		"tiers": [500], "tier_names": ["Oxygen Boost"]},
 	{"id": "dinghy", "kind": Kind.DINGHY, "type": Type.PERMANENT, "title": "Rescue Dinghy",
-		"detail": "Fetches a lit survivor near the harbor.", "unlock_level": 7,
-		"tiers": [600], "tier_names": ["Rescue Dinghy"]},
+		"detail": "Fetches survivors near the harbor on its own.", "unlock_level": 9,
+		"tiers": [900], "tier_names": ["Rescue Dinghy"]},
 ]
 
 ## The eight items of the old shop, each now one tier of an upgrade: old id -> [upgrade id, tier].

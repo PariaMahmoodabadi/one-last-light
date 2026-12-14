@@ -111,10 +111,11 @@ const BUTTON := preload("res://assets/art/ui/button.png")
 const OXYGEN_TANK := preload("res://assets/art/ui/oxygen_tank.png")
 
 ## Sampled from Levels-Page.png, Level-Complete-page.png and Botton-Template.png.
-const SHADE := Color8(20, 21, 22, 204)
-const PANEL_FILL := Color8(38, 38, 39, 245)
+## The panels are 80 % glass (see glass_material): the game shows through, softly blurred.
+const SHADE := Color8(20, 21, 22, 110)
+const PANEL_FILL := Color8(38, 38, 39, 204)
 const PANEL_BORDER := Color8(126, 126, 126)
-const CARD_FILL := Color8(47, 47, 47, 253)
+const CARD_FILL := Color8(47, 47, 47, 204)
 const CARD_BORDER := Color8(129, 129, 129)
 const BUTTON_FILL := Color8(42, 42, 42)
 const BUTTON_BORDER := Color8(127, 127, 127)
@@ -182,6 +183,19 @@ static func style(fill: Color, border: Color, radius: int, border_width: int = 1
 	box.set_corner_radius_all(radius)
 	box.anti_aliasing = true
 	return box
+
+
+static var _glass: ShaderMaterial
+
+
+## The frosted-glass material for the design's panels (header, menus, banners): an 80 % fill over a
+## blurred copy of the game behind it.
+static func glass_material() -> ShaderMaterial:
+	if _glass == null:
+		_glass = ShaderMaterial.new()
+		_glass.shader = preload("res://shaders/glass_panel.gdshader")
+		_glass.set_shader_parameter("fill_alpha", PANEL_FILL.a)
+	return _glass
 
 
 static func panel_style() -> StyleBoxFlat:

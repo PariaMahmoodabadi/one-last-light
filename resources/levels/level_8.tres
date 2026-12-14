@@ -63,6 +63,7 @@ min_spacing = 150.0
 search_seconds = 3.0
 air_order = 1
 reward_scale = 1.5
+air_scale = 0.8
 whirlpool_count = 2
 route_air_share = 0.33
 engine_damage = true

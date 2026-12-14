@@ -168,8 +168,10 @@ static func check(manager: RescueGameManager) -> Array[String]:
 		for person: Survivor in order:
 			var leg := float(legs[person]) * SurvivorLayout.TURN / manager.boat.base_speed
 			clock += SurvivorLayout.THINK_SECONDS + level.search_seconds + leg + SurvivorLayout.PICKUP_SECONDS
-			if person.oxygen_duration - clock <= person.oxygen_duration * RED:
-				problems.append("survivor %02d: a beginner reaches them in the red (%.0f s of %.0f s air)" % [person.survivor_id, clock, person.oxygen_duration])
+			# The fitted air, before the level's deliberate cut (air_scale) that makes the boost matter.
+			var fitted := person.oxygen_duration / level.air_scale
+			if fitted - clock <= fitted * RED:
+				problems.append("survivor %02d: a beginner reaches them in the red (%.0f s of %.0f s air)" % [person.survivor_id, clock, fitted])
 			clock += leg + SurvivorLayout.UNLOAD_SECONDS
 	return problems
 

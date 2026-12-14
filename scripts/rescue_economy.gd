@@ -20,7 +20,10 @@ var levels: Dictionary = {}
 ## Tiers bought whose effect has not been shown to the player yet (shown at the next level start):
 ## one upgrade id per tier, in the order bought, so two tiers bought between levels make two moments.
 var unshown: Array[String] = []
-var boost_used: bool = false
+## Oxygen Boost charges left. One purchase gives BOOST_CHARGES: each can be added to one level (the
+## "+" on the boost button at the start of a level) and used there once.
+var boost_charges: int = 0
+const BOOST_CHARGES := 3
 ## One entry per purchase: {id, tier, price, after_level}.
 var purchases: Array[Dictionary] = []
 ## The shop's guided first visit has been shown in this campaign (set when it starts, so leaving or
@@ -35,9 +38,12 @@ var light_level: int:
 	get: return level_of("light")
 var has_dinghy: bool:
 	get: return level_of("dinghy") > 0
-## Bought and not used yet: it can be taken into a level.
+## At least one charge left: it can be added to a level.
 var has_boost: bool:
-	get: return level_of("boost") > 0 and not boost_used
+	get: return boost_charges > 0
+## Bought at some point and every charge is spent (the shop sells a new pack then).
+var boost_used: bool:
+	get: return level_of("boost") > 0 and boost_charges == 0
 
 
 func _init() -> void:
@@ -51,7 +57,7 @@ func reset_campaign() -> void:
 	best_stars.clear()
 	levels.clear()
 	unshown.clear()
-	boost_used = false
+	boost_charges = 0
 	purchases.clear()
 	shop_tour_seen = false
 
@@ -80,6 +86,8 @@ func restore(owned_ids: Array) -> void:
 		if ShopCatalog.upgrade(upgrade_id).is_empty():
 			continue
 		levels[upgrade_id] = clampi(maxi(level_of(upgrade_id), int(target[1])), 0, ShopCatalog.max_level(upgrade_id))
+		if upgrade_id == "boost" and boost_charges == 0:
+			boost_charges = BOOST_CHARGES
 
 
 func total_stars() -> int:
@@ -107,8 +115,7 @@ func commit_level(level_number: int, stars: int, delivered: int, scale: float = 
 
 ## Why the next tier of an upgrade can or cannot be bought right now, for the shop UI:
 ## "unknown" (no such upgrade), "level" (its category unlocks later), "max" (a tiered upgrade at its
-## last tier), "owned" (the dinghy), "ready" (the boost, bought and not used), "used" (the boost,
-## used up: once per campaign), "points" (too expensive) or "" (buyable).
+## last tier), "owned" (the dinghy), "ready" (the boost, charges left), "points" (too expensive) or "" (buyable).
 ## next_level is the level the player is about to play. Nothing else gates a purchase: once the
 ## category is open, the next tier needs only the one before it (which owning it implies) and points.
 func status(id: String, next_level: int) -> String:
@@ -116,12 +123,13 @@ func status(id: String, next_level: int) -> String:
 	if entry.is_empty():
 		return "unknown"
 	var level := level_of(id)
-	if level >= ShopCatalog.max_level(id):
-		match int(entry["type"]):
-			ShopCatalog.Type.CONSUMABLE:
-				return "used" if boost_used else "ready"
-			ShopCatalog.Type.PERMANENT:
-				return "owned"
+	if int(entry["type"]) == ShopCatalog.Type.CONSUMABLE:
+		# The boost pack: not sold again while a charge is left; once all are spent, a new pack is.
+		if boost_charges > 0:
+			return "ready"
+	elif level >= ShopCatalog.max_level(id):
+		if int(entry["type"]) == ShopCatalog.Type.PERMANENT:
+			return "owned"
 		return "max"
 	if next_level < int(entry["unlock_level"]):
 		return "level"
@@ -134,20 +142,30 @@ func status(id: String, next_level: int) -> String:
 func purchase(id: String, next_level: int) -> bool:
 	if status(id, next_level) != "":
 		return false
-	var tier := level_of(id) + 1
+	var consumable := int(ShopCatalog.upgrade(id)["type"]) == ShopCatalog.Type.CONSUMABLE
+	var tier := 1 if consumable else level_of(id) + 1
 	var price := ShopCatalog.tier_price(id, tier)
 	if price <= 0 or price > points:
 		return false
 	points -= price
-	levels[id] = tier
-	if int(ShopCatalog.upgrade(id)["kind"]) != ShopCatalog.Kind.BOOST:
+	if consumable:
+		levels[id] = level_of(id) + 1 # Packs bought so far.
+		boost_charges += BOOST_CHARGES
+	else:
+		levels[id] = tier
 		unshown.append(id)
 	purchases.append({"id": id, "tier": tier, "price": price, "after_level": next_level - 1})
 	return true
 
 
+## Takes one charge (adding the boost to a level). False if none is left.
 func use_boost() -> bool:
 	if not has_boost:
 		return false
-	boost_used = true
+	boost_charges -= 1
 	return true
+
+
+## Gives a charge back (the boost was added to a level but not used there).
+func refund_boost() -> void:
+	boost_charges += 1

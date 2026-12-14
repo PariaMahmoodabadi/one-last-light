@@ -71,6 +71,9 @@ enum AirOrder {
 ## with this share of everyone's air: the smaller it is, the less slack a better player has. It must
 ## stay above the red zone (Survivor.CRITICAL_RATIO, 25%), so the beginner keeps three stars.
 @export_range(0.0, 0.6) var route_air_share: float = 0.0
+## Every survivor's air is cut to this share after it was fitted (1.0: as fitted). From Level 3 it is
+## below 1, so a beginner reaches the last survivors in the red: the Oxygen Boost is what saves them.
+@export_range(0.5, 1.0) var air_scale: float = 1.0
 
 @export_group("Rocks")
 ## Rocks on the chart, every one at a random spot with a random size and picture in every attempt
@@ -89,11 +92,11 @@ enum AirOrder {
 @export var whirlpool_intro: bool = false
 
 @export_group("Engine damage")
-## From Level 8: a hard hit on a rock damages the engine (RescueBoat.engine_damaged) until the next
-## survivor is taken aboard. Off in Levels 1-7, where rocks only block the boat.
+## A hard hit on a rock takes 25 % off the engine's health (less with the Boat Engine upgrade), and
+## the boat gets slower with every hit, for the rest of the attempt. Off where rocks only block.
 @export var engine_damage: bool = false
-## The damaged boat's speed as a share of its upgraded speed (applied after the engine upgrade).
-@export_range(0.3, 1.0) var engine_damage_speed: float = 0.75
+## The wrecked engine's speed (0 % health) as a share of the upgraded speed; in between it falls in a line.
+@export_range(0.3, 1.0) var engine_damage_speed: float = 0.5
 
 @export_group("Reward")
 ## Light Points multiplier for this level's stars (harder levels pay more). Replays still pay only

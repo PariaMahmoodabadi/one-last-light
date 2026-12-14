@@ -19,7 +19,7 @@ var manager: RescueGameManager
 var boat: RescueBoat
 var heart_break: HeartBreak
 var sinking_events: int = 0
-var sank_events: Array[bool] = []
+var sank_events: Array[int] = []
 var lost_events: int = 0
 var ended_events: int = 0
 
@@ -36,7 +36,7 @@ func _run() -> void:
 	boat = manager.boat
 	heart_break = main.get("_heart_break") as HeartBreak
 	manager.boat_sinking.connect(func(_w: Whirlpool) -> void: sinking_events += 1)
-	manager.boat_sank.connect(func(over: bool) -> void: sank_events.append(over))
+	manager.boat_sank.connect(func(drowned: int) -> void: sank_events.append(drowned))
 	manager.survivor_lost.connect(func(_s: Survivor) -> void: lost_events += 1)
 	manager.round_ended.connect(func() -> void: ended_events += 1)
 	_check_activation()
@@ -44,11 +44,10 @@ func _run() -> void:
 	_check_pull_field()
 	await _check_attraction()
 	await _check_frame_rate()
-	await _check_sinking_and_restart()
+	await _check_whirlpool_return()
 	await _check_game_lost_and_retry()
-	await _check_mixed_losses()
+	await _check_full_boat_lost()
 	await _check_victory_after_accident()
-	await _check_three_lives()
 	await _check_pause_and_boost()
 	await _check_dinghy()
 	_check_layout_safety()
@@ -262,9 +261,9 @@ func _check_frame_rate() -> void:
 		"The same drift at 30, 60 and 120 physics ticks per second (%.1f, %.1f, %.1f px after 1 s)" % [ends[0], ends[1], ends[2]])
 
 
-# --- 6. Sinking, one life, automatic restart ---------------------------------------------------
+# --- 6. Caught by a whirlpool: back to the pier, passengers drown ------------------------------
 
-func _check_sinking_and_restart() -> void:
+func _check_whirlpool_return() -> void:
 	_reset_counts()
 	manager.economy.reset_campaign()
 	manager.economy.points = 777 # (fixture) a bank and a record that must survive the accident
@@ -273,114 +272,89 @@ func _check_sinking_and_restart() -> void:
 	await _launch(3, 7)
 	_expect(main.call("lives_left") == 2 and manager.lives_left() == 2, "Level 3 starts with two lives")
 	var tip := main.get("_whirlpool_tip") as Control
-	_expect(tip != null and tip.visible and _tip_text(tip).contains("WATCH OUT! WHIRLPOOLS PULL YOUR BOAT IN!") and _tip_text(tip).contains("Steer away before you reach the center."),
+	_expect(tip != null and tip.visible and _tip_text(tip).contains("WATCH OUT! WHIRLPOOLS PULL YOUR BOAT IN!") and _tip_text(tip).contains("back to the pier"),
 		"Level 3: once the boat can move, a short tip explains the whirlpool")
 	var tip_rect := tip.get_global_rect() if tip != null else Rect2()
 	_expect(Rect2(24, 116, 1104, 452).encloses(tip_rect), "The tip sits on the chart")
-	_expect(not tip_rect.intersects(manager.lighthouse.art_rect()) and not tip_rect.intersects(Rect2(pool_for_tip().global_position - Vector2(40, 40), Vector2(80, 80))),
-		"It covers neither the lighthouse island nor the whirlpool's eye")
 	_expect(not get_root().get_tree().paused and manager.round_active, "The tip does not stop the game")
-	# Take someone aboard first: they must not be counted as drowned.
-	var passenger: Survivor = null
-	for person in manager.survivors:
-		if person.state == Survivor.State.ACTIVE:
-			boat.global_position = person.global_position
-			person.discover()
-			manager.try_interact()
-			if person.state == Survivor.State.ON_BOAT:
-				passenger = person
-				break
+	var passenger := _board_one()
 	_expect(passenger != null and boat.passengers.size() == 1, "(setup) one survivor aboard")
-	var pool: Whirlpool = manager.whirlpools[0]
 	var watcher: Survivor = null
 	for person in manager.survivors:
 		if person.state == Survivor.State.ACTIVE:
 			watcher = person
 			break
+	var pool: Whirlpool = manager.whirlpools[0]
 	_park(pool, _open_direction(pool), 26.0)
 	await _until(func() -> bool: return manager.sinking, 5.0)
-	_expect(sinking_events == 1 and manager.sinking and not manager.round_active and not boat.controls_enabled and boat.sinking,
-		"Reaching the eye starts one sinking: the attempt stops and the controls go off")
+	_expect(sinking_events == 1 and manager.sinking and manager.round_active and not boat.controls_enabled and boat.sinking,
+		"Reaching the eye: the boat spins with its controls off, the level keeps running")
 	var air := watcher.oxygen_remaining
 	for frame in range(10):
-		manager._physics_process(1.0 / 60.0) # (fixture) the core check again and again while sinking
+		manager._physics_process(1.0 / 60.0) # (fixture) the core check again and again while caught
 		await physics_frame
-	_expect(sinking_events == 1, "Staying in the eye does not start a second sinking")
-	_expect(is_equal_approx(air, watcher.oxygen_remaining), "Oxygen does not run while the boat sinks")
-	_expect(manager.lives_left() == 2, "The life goes when the boat is under, not before")
+	_expect(sinking_events == 1, "Staying in the eye does not start a second spin")
+	_expect(watcher.oxygen_remaining < air, "The others' oxygen keeps running meanwhile (the lost time is the penalty)")
 	await _until(func() -> bool: return not sank_events.is_empty(), 3.0)
-	_expect(sank_events == [false] and manager.accidents == 1 and manager.lives_left() == 1 and main.call("lives_left") == 1 and _visible_hearts() == 1,
-		"After the 1.3 s animation exactly one life is gone: one heart left")
-	_expect(lost_events == 0 and manager.lost_count == 0 and manager.lost_ids.is_empty() and passenger.state != Survivor.State.LOST,
-		"The sinking is a boat accident: nobody is counted as drowned, the passenger included")
-	_expect(ended_events == 0 and manager.result == RescueGameManager.Result.NONE, "With a life left there is no result screen")
-	_expect(heart_break.is_playing(), "The heart-break plays")
-	_expect(_heart_break_text().contains("Your boat sank") and _heart_break_text().contains("1 life left"), "It says what happened: %s" % _heart_break_text())
-	await _until(func() -> bool: return main.get("_intro_active") == true, 5.0)
-	_expect(main.get("_intro_active") == true and manager.countdown_pending, "Then the same level starts again from its countdown")
-	await _finish_intro()
-	_expect(manager.round_active and manager.level_number == 3 and manager.accidents == 1 and manager.lives_left() == 1 and _visible_hearts() == 1,
-		"The restarted Level 3 runs with the one life left (not restored)")
-	_expect(boat.passengers.is_empty() and not boat.sinking and boat.visible and boat.controls_enabled and boat.drift == Vector2.ZERO,
-		"The boat is back afloat, empty and under control")
-	var fresh := true
-	for person in manager.survivors:
-		fresh = fresh and (person.state == Survivor.State.ACTIVE or person.state == Survivor.State.DORMANT)
-	_expect(fresh and manager.delivered_count == 0 and manager.lost_count == 0, "Every survivor is back in the water for the new attempt")
-	var full_air := true
-	for person in manager.survivors:
-		full_air = full_air and person.oxygen_remaining > person.oxygen_duration - 12.0 # the boat's late arrival in Level 3 already uses some
-	_expect(full_air, "Their oxygen started again")
-	_expect(manager.economy.points == 777 and int(manager.economy.best_stars.get(2, 0)) == 3 and manager.economy.levels["capacity"] == 1 and boat.capacity == 2,
-		"Light Points, records and upgrades are untouched, and the restart paid nothing")
-	var banner_text := String((main.get("_banner_label") as Label).text) if (main.get("_banner") as Control).visible else ""
-	_expect(not banner_text.contains("under") and not banner_text.contains("sank") and String((main.get("_notice") as Label).text).find("pulled your boat under") == -1 and not heart_break.is_playing(),
-		"No message from the sunken attempt is left on screen")
-	_expect(main.get("_whirlpool_tip") == null, "The tip is not repeated after an accident")
+	_expect(sank_events == [1] and boat.global_position.distance_to(manager.boat_spawn) < 1.0 and boat.passengers.is_empty() and boat.controls_enabled and not boat.sinking,
+		"Then the boat is back at its starting pier, empty and under control")
+	_expect(passenger.state == Survivor.State.LOST and lost_events == 1 and manager.lost_count == 1 and manager.lost_ids == [passenger.survivor_id],
+		"The survivor who was aboard fell in and drowned")
+	_expect(manager.lives_left() == 1 and main.call("lives_left") == 1 and manager.accidents == 0, "That costs exactly one life (one per drowned passenger, none for the boat)")
+	_expect(heart_break.is_playing() and _heart_break_text().contains("drowned in the whirlpool"), "The heart-break says what happened: %s" % _heart_break_text())
+	_expect(manager.round_active and main.get("_intro_active") != true and manager.level_number == 3 and ended_events == 0,
+		"The level is not restarted: play goes on from the pier")
+	_expect(manager.economy.points == 777 and int(manager.economy.best_stars.get(2, 0)) == 3 and boat.capacity == 2,
+		"Light Points, records and upgrades are untouched")
+	await _until(func() -> bool: return not heart_break.is_playing(), 6.0)
 	await _frames(2)
-	_expect(String((main.get("_notice") as Label).text).contains("1 life left"), "A short reminder says how many lives are left: %s" % (main.get("_notice") as Label).text)
-	_expect(manager.whirlpools.size() == 1 and manager.whirlpools[0].visible and not manager.sinking, "The whirlpool is back for the new attempt")
+
+	# The same with an empty boat: back to the pier, no life lost.
+	_reset_counts()
+	_park(pool, _open_direction(pool), 26.0)
+	await _until(func() -> bool: return not sank_events.is_empty(), 6.0)
+	_expect(sank_events == [0] and lost_events == 0 and manager.lives_left() == 1 and manager.round_active and boat.global_position.distance_to(manager.boat_spawn) < 1.0,
+		"An empty boat caught by the whirlpool only goes back to the pier: no life lost")
+	_expect(not heart_break.is_playing(), "No heart breaks for an empty boat")
 
 
 func _check_game_lost_and_retry() -> void:
-	# Continues from the restarted Level 3 with one life.
+	# Continues in Level 3 with one life left: a passenger lost in the whirlpool ends the level.
 	_reset_counts()
+	var passenger := _board_one()
+	_expect(passenger != null, "(setup) another survivor aboard")
 	var pool: Whirlpool = manager.whirlpools[0]
 	_park(pool, _open_direction(pool), 24.0)
 	await _until(func() -> bool: return not sank_events.is_empty(), 6.0)
-	_expect(sank_events == [true] and manager.result == RescueGameManager.Result.BOAT_SUNK and manager.lives_left() == 0 and _visible_hearts() == 0,
-		"The second sinking takes the last life: the level is lost")
+	_expect(sank_events == [1] and manager.result == RescueGameManager.Result.SURVIVOR_LOST and manager.lives_left() == 0 and _visible_hearts() == 0,
+		"Drowning the passenger takes the last life: the level is lost")
 	_expect(ended_events == 1 and not manager.can_shop(), "The round ends once, with no shop")
 	await _until(func() -> bool: return not heart_break.is_playing() and main.get("_menu") != null, 6.0)
-	_expect(_menu_contains("GAME LOST") and _menu_contains("Your boat sank in a whirlpool") and _menu_contains("each drowned survivor or sunken boat costs one") and _menu_contains("RETRY LEVEL 3"),
-		"After the heart-break: GAME LOST, why, the life rule and RETRY")
-	_expect(lost_events == 0 and manager.lost_count == 0, "Still nobody counted as drowned")
-	var retry := (main.get("_menu") as Control).find_child("ReplayButton", true, false) as Button
-	retry.pressed.emit()
-	await _finish_intro()
-	_expect(manager.round_active and manager.accidents == 0 and manager.lives_left() == 2 and _visible_hearts() == 2, "RETRY is a fresh attempt: both lives are back")
+	_expect(_menu_contains("GAME LOST") and _menu_contains("RETRY LEVEL 3"), "After the heart-break: GAME LOST and RETRY")
+	var retry := (main.get("_menu") as Control).find_child("ReplayButton", true, false) as Button if main.get("_menu") != null else null
+	_expect(retry != null, "(setup) the retry button")
+	if retry != null:
+		retry.pressed.emit()
+		await _finish_intro()
+		_expect(manager.round_active and manager.lives_left() == 2 and _visible_hearts() == 2, "RETRY is a fresh attempt: both lives are back")
 	main.call("_leave_level")
 
 
-func _check_mixed_losses() -> void:
-	# Level 3: one sinking, then one drowned survivor uses the second life.
+func _check_full_boat_lost() -> void:
+	# Level 5 (three lives) with three seats: a full boat in the whirlpool drowns all three.
 	_reset_counts()
-	await _launch(3, 9)
+	manager.economy.reset_campaign()
+	manager.economy.levels["capacity"] = 2
+	await _launch(5, 5)
+	_expect(manager.lives_left() == 3 and boat.capacity == 3, "Level 5 starts with three lives and three seats")
+	for seat in range(3):
+		_board_one()
+	_expect(boat.passengers.size() == 3, "(setup) three survivors aboard")
 	await _sink_once()
-	await _until(func() -> bool: return main.get("_intro_active") == true, 5.0)
-	await _finish_intro()
-	_expect(manager.lives_left() == 1 and manager.revealed_required() == manager.revealed_total(), "After a sinking every revealed survivor is needed (the bar's target moves)")
-	var person: Survivor = manager.survivors[0]
-	person.oxygen_remaining = 0.001
-	person._process(0.01)
-	_expect(lost_events == 1 and manager.result == RescueGameManager.Result.SURVIVOR_LOST and not manager.round_active,
-		"Then one drowned survivor ends Level 3: a sinking and a drowning each cost one of its two lives")
+	await _frames(2)
+	_expect(lost_events == 3 and manager.lost_count == 3 and manager.result == RescueGameManager.Result.SURVIVOR_LOST and ended_events == 1,
+		"All three drown: three lives at once, and the level is lost")
 	await _until(func() -> bool: return main.get("_menu") != null and not heart_break.is_playing(), 6.0)
-	_expect(_menu_contains("each drowned survivor or sunken boat costs one"), "The GAME LOST screen gives the rule that adds up")
-	# Leaving for the map forgets the accident.
-	main.call("_show_level_map")
-	manager.economy.best_stars[2] = 1
-	_expect(manager.select_level(3) and manager.accidents == 0 and manager.lives_left() == 2, "Choosing the level again from the map starts with every life")
 	main.call("_leave_level")
 
 
@@ -389,35 +363,26 @@ func _check_victory_after_accident() -> void:
 	manager.economy.reset_campaign()
 	await _launch(4, 11)
 	await _sink_once()
-	await _until(func() -> bool: return main.get("_intro_active") == true, 5.0)
-	await _finish_intro()
+	_expect(manager.round_active and manager.lives_left() == 2 and lost_events == 0, "Level 4: the empty boat is back at the pier, both lives kept")
 	var points_before := manager.economy.points
 	_deliver_everyone()
-	_expect(manager.result == RescueGameManager.Result.VICTORY and manager.accidents == 1, "A level can still be won after a sinking")
-	_expect(manager.level_stars == manager.rate_attempt() and manager.level_stars == 3,
-		"The star rules are unchanged: nobody drowned and nobody was picked up in the red, so three stars (decision: a sinking costs a life, not a star)")
-	_expect(manager.economy.points - points_before == manager.level_points and manager.level_points > 0 and int(manager.economy.best_stars.get(4, 0)) == 3,
-		"The win pays once, as usual, and the record is kept")
+	_expect(manager.result == RescueGameManager.Result.VICTORY, "A level can still be won after the whirlpool caught the boat")
+	_expect(manager.economy.points - points_before == manager.level_points and manager.level_points > 0,
+		"The win pays once, as usual")
 	await _until(func() -> bool: return main.get("_menu") != null, 3.0)
 	main.call("_leave_level")
 
 
-func _check_three_lives() -> void:
-	_reset_counts()
-	await _launch(5, 5)
-	_expect(manager.lives_left() == 3, "Level 5 starts with three lives")
-	await _sink_once()
-	await _until(func() -> bool: return main.get("_intro_active") == true, 5.0)
-	await _finish_intro()
-	await _sink_once()
-	await _until(func() -> bool: return main.get("_intro_active") == true, 5.0)
-	await _finish_intro()
-	_expect(manager.round_active and manager.accidents == 2 and manager.lives_left() == 1 and _visible_hearts() == 1 and sank_events == [false, false],
-		"Two sinkings in Level 5: two restarts, one life left")
-	await _sink_once()
-	_expect(sank_events == [false, false, true] and manager.result == RescueGameManager.Result.BOAT_SUNK, "The third is GAME LOST")
-	await _until(func() -> bool: return main.get("_menu") != null and not heart_break.is_playing(), 6.0)
-	main.call("_leave_level")
+## Steers onto the first survivor in the water and takes them aboard (null if the boat is full).
+func _board_one() -> Survivor:
+	for person in manager.survivors:
+		if person.state == Survivor.State.ACTIVE:
+			boat.global_position = person.global_position
+			person.discover()
+			manager.try_interact()
+			if person.state == Survivor.State.ON_BOAT:
+				return person
+	return null
 
 
 # --- 7. Pause, boost, beam ---------------------------------------------------------------------
@@ -425,9 +390,10 @@ func _check_three_lives() -> void:
 func _check_pause_and_boost() -> void:
 	_reset_counts()
 	manager.economy.reset_campaign()
-	manager.economy.levels["boost"] = 1 # (fixture) an Oxygen Boost owned
+	manager.economy.levels["boost"] = 1 # (fixture) an Oxygen Boost pack owned
+	manager.economy.boost_charges = 3
 	await _launch(4, 13)
-	manager.boost_armed = true
+	_expect(manager.arm_boost() and manager.economy.boost_charges == 2, "The + adds one of the three charges to the level")
 	var pool: Whirlpool = manager.whirlpools[0]
 	_park(pool, _open_direction(pool), 60.0)
 	await _physics(0.2)

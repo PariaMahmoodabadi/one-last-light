@@ -167,7 +167,7 @@ func _check_single_seat_rescue() -> void:
 	_expect(is_equal_approx(first.oxygen_remaining, initial_oxygen - 1.0), "Oxygen decreases in the water")
 	boat.global_position = first.global_position
 	_expect(not first.discovered and not first.visible, "Contact begins unseen even at the pickup location")
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(first.state == Survivor.State.ON_BOAT and boat.passengers.has(first),
 		"E boards a nearby survivor before any lighthouse or proximity detection tick")
 	initial_oxygen = first.oxygen_remaining
@@ -175,15 +175,15 @@ func _check_single_seat_rescue() -> void:
 	_expect(is_equal_approx(initial_oxygen, first.oxygen_remaining), "Oxygen stops on the boat")
 	_expect(manager.delivered_count == 0 and manager.points == 0, "Pickup alone gives no successful rescue or currency")
 	boat.global_position = second.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(boat.passengers.size() == 1 and second.state == Survivor.State.ACTIVE, "Capacity 1 prevents a second passenger")
 	_expect("FULL" in manager.context_hint().to_upper(), "Full boat gets a return instruction")
 	boat.global_position = harbor.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(boat.passengers.is_empty() and manager.delivered_count == 1 and first.state == Survivor.State.DELIVERED,
 		"Harbor E unloads the seat and credits the rescue")
 	_expect(manager.points == 0, "Points come only from the level rating at the end, not from single deliveries")
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(manager.delivered_count == 1, "Empty unload cannot duplicate a delivery")
 
 
@@ -193,18 +193,18 @@ func _check_multi_seat_rescue() -> void:
 	var two := people[1]
 	var three := people[2]
 	boat.global_position = one.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	lighthouse.aim_at(2.0 * lighthouse.global_position - two.global_position, 2.0)
 	boat.global_position = two.global_position + Vector2(0, boat.pickup_radius * 0.8)
 	manager._process(0.0)
 	_expect(two.visible and not lighthouse.is_illuminated(two.global_position), "Proximity makes an unlit contact visible")
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(two.state == Survivor.State.ON_BOAT and boat.passengers.size() == 2, "E fills the second seat")
 	boat.global_position = three.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(boat.passengers.size() == 2 and three.state == Survivor.State.ACTIVE, "Capacity 2 prevents a third passenger")
 	boat.global_position = harbor.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(boat.passengers.is_empty() and manager.delivered_count == 2 and manager.points == 0,
 		"Harbor E unloads both seats and credits both rescues (no points until the level is won)")
 
@@ -267,7 +267,7 @@ func _check_failures_and_retry() -> void:
 	manager.replay_level()
 	manager.begin_round()
 	boat.global_position = people[0].global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(boat.passengers.size() == 1, "(setup) one survivor is aboard when the clock runs out")
 	manager._process(manager.time_remaining)
 	_expect(not manager.round_active and manager.time_remaining == 0.0 and manager.result == RescueGameManager.Result.TIME_RAN_OUT,
@@ -292,11 +292,11 @@ func _check_victory_rules() -> void:
 	_start_level(3, 4)
 	for person in people:
 		boat.global_position = person.global_position
-		_key(KEY_E)
+		_key(KEY_SHIFT)
 	_expect(manager.active_count() == 0 and boat.passengers.size() == 4 and manager.round_active and manager.result == RescueGameManager.Result.NONE,
 		"Everyone aboard and nobody in the water is not yet a victory")
 	boat.global_position = harbor.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(manager.result == RescueGameManager.Result.VICTORY and manager.delivered_count == 4 and manager.lost_count == 0,
 		"Delivering the last passenger wins the level")
 	_expect(manager.level_stars == 3 and manager.level_points == 200 and manager.points == 200 and manager.economy.total_points_earned == 200,
@@ -304,7 +304,7 @@ func _check_victory_rules() -> void:
 	_expect(_menu_contains("LEVEL 3 COMPLETE") and _menu_contains("+200 Light Points"), "Victory screen identifies the outcome and the points")
 	var rounds_ended := [0]
 	manager.round_ended.connect(func() -> void: rounds_ended[0] += 1)
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	manager._process(1.0)
 	_expect(rounds_ended[0] == 0 and manager.points == 200, "A finished level cannot end or pay twice")
 
@@ -312,11 +312,11 @@ func _check_victory_rules() -> void:
 func _check_hud() -> void:
 	_start_level(3, 2)
 	boat.global_position = people[0].global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	boat.global_position = people[1].global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	boat.global_position = harbor.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	main.call("_refresh_hud")
 	var seats := main.get("_seats") as SeatDisplay
 	var progress := main.get("_progress") as RescueProgress

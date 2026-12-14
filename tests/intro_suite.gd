@@ -479,7 +479,7 @@ func _check_live_input_is_ignored() -> void:
 		await process_frame
 		frames += 1
 		if frames == 20:
-			_key(KEY_E)
+			_key(KEY_SHIFT)
 			_key(KEY_ESCAPE)
 			_right_click(click_world)
 		if not _intro_active():

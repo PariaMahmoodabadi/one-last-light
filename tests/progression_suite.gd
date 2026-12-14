@@ -56,19 +56,13 @@ func _run() -> void:
 	await _boot()
 	await _check_boost()
 	await _boot()
-	await _check_boost_kept_across_levels()
+	await _check_boost_three_charges()
 	await _boot()
-	await _check_boost_kept_after_loss_and_retry()
-	await _boot()
-	await _check_boost_used_once()
-	await _boot()
-	await _check_boost_kept_through_shop_and_map()
+	await _check_boost_refunded_when_unused()
 	await _boot()
 	await _check_boost_without_charge()
 	await _boot()
 	await _check_boost_needs_someone_in_water()
-	await _boot()
-	await _check_boost_before_the_last_signal()
 	await _boot()
 	await _check_showcase()
 	await _boot()
@@ -287,7 +281,9 @@ func _check_random_layouts() -> void:
 			air.sort()
 			authored.sort()
 			for k in range(air.size()):
-				budgets_ok = budgets_ok and air[k] >= authored[k] and air[k] % 5 == 0
+				# From Level 3 the fitted air is cut to the level's air_scale (whole seconds).
+				var scale := manager.level.air_scale
+				budgets_ok = budgets_ok and (air[k] >= authored[k] and air[k] % 5 == 0 if scale >= 1.0 else air[k] >= ceili(authored[k] * scale))
 			seen.append(spots)
 		_expect(seen[0] != seen[1] and seen[1] != seen[2], "Level %d: every attempt places the survivors somewhere new" % (index + 1))
 		_expect(rules_ok, "Level %d: every random spot is open water, 90 px inside the chart edges, %d px from the others, 260-820 px from the harbor, clear of the lighthouse" % [index + 1, spacing])
@@ -364,7 +360,7 @@ func _check_shop() -> void:
 	_press("ContinueButton")
 	await _start()
 	_deliver_everyone()
-	_expect(manager.shop_just_opened and manager.unlocked_items == ["capacity"] and manager.can_shop(), "Winning Level 2 opens the shop and unlocks Boat Capacity")
+	_expect(manager.shop_just_opened and manager.unlocked_items == ["capacity", "boost"] and manager.can_shop(), "Winning Level 2 opens the shop and unlocks Boat Capacity and the Oxygen Boost")
 	_expect(_menu_node("UnlockPanel") != null and (_menu_node("UnlockTitle") as Label).text == "SHOP UNLOCKED!" and _menu_contains("Boat Capacity available — 300 LP"),
 		"The results screen announces SHOP UNLOCKED! and names Boat Capacity")
 	_expect(not (_menu_node("ShopButton") as Button).disabled and (_menu_node("ShopButton") as Button).has_focus(), "The SHOP button is open and focused")
@@ -374,7 +370,7 @@ func _check_shop() -> void:
 	_expect(_card_state("capacity") == "active" and _menu_contains("NEW  ·  Ready to upgrade"), "Boat Capacity is colourful and tagged NEW")
 	var rest_grey := true
 	for id in ShopCatalog.ids():
-		if id != "capacity":
+		if id != "capacity" and id != "boost":
 			rest_grey = rest_grey and _card_state(id) == "grey" and (_menu_node("BuyButton_%s" % id) as Button).disabled
 	_expect(rest_grey, "Every other card is still grey")
 	_expect((_menu_node("BuyButton_engine") as Button).text == "LOCKED" and _card_text("engine", "Status") == "Unlocks at Level 4", "Locked cards say when they unlock")
@@ -398,7 +394,7 @@ func _check_shop() -> void:
 	main.call("_refresh_shop_ui")
 	_expect(_card_state("capacity") == "active" and not (_menu_node("BuyButton_capacity") as Button).disabled, "With enough points it turns colourful and active")
 	_expect(_card_state("engine") == "active" and manager.shop_status("engine") == "", "After Level 3 Boat Engine (Level 4) is buyable too")
-	_expect(_card_state("boost") == "grey" and manager.shop_status("boost") == "level", "The Oxygen Boost stays locked before Level 5")
+	_expect(_card_state("boost") == "active" and manager.shop_status("boost") == "", "The Oxygen Boost is buyable from Level 3")
 	_press("BuyButton_capacity")
 	_press("BuyButton_capacity") # The rest of a double click must not buy the next tier too.
 	_expect(economy.level_of("capacity") == 1 and economy.points == 300 and economy.purchases.size() == 1 and boat.capacity == 2,
@@ -426,60 +422,50 @@ func _check_shop() -> void:
 
 
 func _check_boost() -> void:
-	# No boost owned: no question before Level 5.
+	# No boost owned: no boost button at all.
 	await _win_level(4)
 	_press("ContinueButton")
-	_expect(_menu_node("BoostQuestion") == null and main.get("_intro_active") == true, "Without a boost, Level 5 starts straight away")
+	_expect(_menu_node("BoostQuestion") == null and main.get("_intro_active") == true, "Level 5 starts straight away: no question before a level")
+	_expect(not _boost_button_shown(), "Without a boost there is no boost button")
+	# Bought after Level 2, the first time the shop opens: three charges.
 	await _boot()
-	await _win_level(4)
+	await _win_level(2)
 	economy.points = 400
-	_expect(manager.buy("boost") and economy.has_boost, "The Oxygen Boost can be bought after Level 4")
-	_expect(economy.unshown.is_empty(), "The boost is not an upgrade moment; it is asked about instead")
+	_expect(manager.shop_status("boost") == "" and manager.buy("boost") and economy.boost_charges == 3 and economy.has_boost, "The Oxygen Boost can be bought once the shop opens: three charges")
+	_expect(economy.unshown.is_empty(), "The boost is not an upgrade moment")
+	_expect(manager.shop_status("boost") == "ready" and not manager.buy("boost"), "No second pack while charges are left")
 	main.call("_show_level_complete")
 	_press("ContinueButton")
-	_expect(_menu_node("BoostQuestion") != null and main.get("_intro_active") == false, "Before Level 5 the game asks whether to bring the boost")
-	_press("BoostNo")
-	_expect(not manager.boost_armed and economy.has_boost and main.get("_intro_active") == true, "NO keeps the boost for later and starts the level")
-	await _start()
-	_expect(not (main.get("_boost_button") as BoostButton).visible, "Without it, no boost button in the level")
-	# Same again, now YES.
-	await _boot()
-	await _win_level(4)
-	economy.points = 400
-	manager.buy("boost")
-	main.call("_show_level_complete")
-	_press("ContinueButton")
-	_press("BoostYes")
-	await _start()
+	main.call("_advance_intro", DT)
 	var button := main.get("_boost_button") as BoostButton
+	_expect(main.get("_intro_active") == true and _boost_button_shown() and not button.armed and button.charges == 3,
+		"At the start of Level 3 the boost button shows 3 LEFT and a +")
+	_click_boost_button()
+	_expect(manager.boost_armed and economy.boost_charges == 2 and button.armed, "Clicking + during the countdown adds one charge to this level (2 left)")
+	_click_boost_button()
+	_expect(economy.boost_charges == 2 and manager.boost_armed, "Clicking it again during the countdown does not use it or add another")
+	await _start()
 	main.call("_advance_boost_button", DT)
-	_expect(manager.boost_armed and button.visible, "YES puts the boost button beside the sea")
-	_expect(not button.is_shaking(), "It stays calm while everyone's air is fine")
+	_expect(button.visible and button.armed and not button.is_shaking(), "In the level it shows +15 s and stays calm while everyone's air is fine")
 	var first := manager.survivors[0]
 	first.oxygen_remaining = first.critical_seconds() + 0.05
 	first._process(0.1)
 	_expect(button.is_shaking() and button.hint_visible(), "When a heart turns red the button shakes and says it can be used")
-	button.advance(5.0)
-	_expect(not button.is_shaking(), "(setup) the shake settles")
-	var second := manager.survivors[1]
-	second.oxygen_remaining = second.critical_seconds() + 0.05
-	second._process(0.1)
-	_expect(button.is_shaking(), "It shakes again for every new red heart, until it is used")
-	var before: Array[float] = []
-	for person in manager.survivors:
-		before.append(person.oxygen_remaining)
-	boat.global_position = manager.survivors[5].global_position
+	var before := _oxygen()
+	boat.global_position = manager.survivors[3].global_position
 	manager.try_interact() # One survivor aboard: the boost is only for people in the water.
-	var aboard := manager.survivors[5].oxygen_remaining
+	var aboard := manager.survivors[3].oxygen_remaining
 	button.activated.emit()
 	var all_plus := true
-	for index in range(5):
+	for index in range(3):
 		all_plus = all_plus and is_equal_approx(manager.survivors[index].oxygen_remaining, before[index] + 15.0)
-	_expect(all_plus and is_equal_approx(manager.survivors[5].oxygen_remaining, aboard), "Clicking it gives everyone in the water +15 s")
-	_expect(not economy.has_boost and not manager.boost_armed, "The boost is used up")
+	_expect(all_plus and is_equal_approx(manager.survivors[3].oxygen_remaining, aboard), "Clicking it gives everyone in the water +15 s")
+	_expect(not manager.boost_armed and economy.boost_charges == 2 and not manager.activate_boost(), "It is used once in this level; 2 charges are left")
 	main.call("_advance_boost_button", DT)
-	_expect(not button.visible and (main.get("_banner_label") as Label).text.begins_with("+15 s OXYGEN"), "The button disappears and a banner confirms it")
-	_expect(not manager.activate_boost(), "It cannot be used twice")
+	_expect((main.get("_banner_label") as Label).text.begins_with("+15 s OXYGEN"), "A banner confirms it")
+	_expect(button.visible and not button.armed and button.charges == 2, "The button shows 2 LEFT with a + again")
+	_click_boost_button()
+	_expect(manager.boost_armed and economy.boost_charges == 1, "A second charge can be added in the same level if needed")
 
 
 ## Buys the boost after Level 4 (with exactly its price) and leaves the LEVEL COMPLETE screen open.
@@ -502,160 +488,74 @@ func _boost_button_shown() -> bool:
 	return (main.get("_boost_button") as BoostButton).visible
 
 
-## Bought once, never clicked: it is offered again before every following level, brought along or
-## saved, until it is used. Starting and winning levels never use it, and never add a second one.
-func _check_boost_kept_across_levels() -> void:
+## Three levels, one charge each: then the button is gone and the shop sells a new pack.
+func _check_boost_three_charges() -> void:
 	await _buy_boost_after_level_4()
+	for number in [5, 6, 7]:
+		_press("ContinueButton")
+		await _start()
+		_expect(manager.level_number == number and _boost_button_shown() and economy.boost_charges == 8 - number,
+			"Level %d: the boost button is there with %d left" % [number, 8 - number])
+		_expect(manager.arm_boost() and manager.activate_boost(), "Level %d: added with + and used" % number)
+		_deliver_everyone()
+		_expect(manager.result == RescueGameManager.Result.VICTORY, "(setup) Level %d won" % number)
+	_expect(economy.boost_charges == 0 and not economy.has_boost and economy.boost_used, "After three levels all three charges are spent")
 	_press("ContinueButton")
-	_press("BoostYes")
 	await _start()
-	_expect(manager.level_number == 5 and manager.boost_armed and _boost_button_shown(), "Level 5: the boost is brought along")
+	_expect(manager.level_number == 8 and not _boost_button_shown() and not manager.arm_boost(), "Level 8: no charge left, no boost button")
 	_deliver_everyone()
-	_expect(manager.result == RescueGameManager.Result.VICTORY and economy.has_boost and not economy.boost_used,
-		"Level 5 won without clicking it: the boost is still the player's")
-	_press("ContinueButton")
-	_expect(manager.level_number == 6 and _menu_node("BoostQuestion") != null and not manager.boost_armed and main.get("_intro_active") == false,
-		"Before Level 6 the game offers it again, without a second purchase")
-	_press("BoostYes")
-	await _start()
-	_expect(manager.boost_armed and _boost_button_shown() and economy.has_boost, "Level 6: the boost button is there again")
-	_deliver_everyone()
-	_press("ContinueButton")
-	_expect(manager.level_number == 7 and _menu_node("BoostQuestion") != null, "Before Level 7 it is offered again")
-	_press("BoostNo")
-	await _start()
-	_expect(not manager.boost_armed and not _boost_button_shown() and economy.has_boost, "Level 7, saved: no button, still owned")
-	_deliver_everyone()
-	_press("ContinueButton")
-	_expect(manager.level_number == 8 and _menu_node("BoostQuestion") != null and economy.has_boost,
-		"Before Level 8 it is offered again: it stays until it is used")
-	_expect(economy.purchases.size() == 1 and economy.owns("boost") and not economy.boost_used,
-		"Four level starts and three wins later there is still exactly the one boost bought")
-
-
-## A lost level, RETRY and leaving a level for the map never use an unclicked boost.
-func _check_boost_kept_after_loss_and_retry() -> void:
-	await _buy_boost_after_level_4()
-	_press("ContinueButton")
-	_press("BoostYes")
-	await _start()
-	for index in range(3): # Level 5 has three lives.
-		_lose(manager.survivors[index])
-	_expect(manager.result == RescueGameManager.Result.SURVIVOR_LOST and _menu_contains("GAME LOST") and economy.has_boost and not economy.boost_used,
-		"Level 5 lost with the boost unclicked: it is not used up")
-	_press("ReplayButton")
-	await _start()
-	_expect(manager.round_active and manager.boost_armed and _boost_button_shown() and economy.has_boost,
-		"RETRY: the boost is still brought along and its button is back")
-	main.call("_toggle_pause")
-	_press("LevelsButton")
-	_expect(_menu_node("LevelGrid") != null and not manager.round_active and economy.has_boost and not economy.boost_used,
-		"Leaving the level from the pause menu for the map keeps it")
-	_press("PlayButton_5")
-	_expect(manager.level_number == 5 and _menu_node("BoostQuestion") != null and not manager.boost_armed,
-		"Playing Level 5 again from the map offers it again")
-	_press("BoostNo")
-	await _start()
-	for index in range(3):
-		_lose(manager.survivors[index])
-	_press("ReplayButton")
-	await _start()
-	_expect(manager.round_active and not manager.boost_armed and not _boost_button_shown() and economy.has_boost,
-		"Saved with NO, then lost and retried: still owned, and still saved for this attempt as chosen")
-	_expect(economy.purchases.size() == 1, "No second boost was added along the way")
-
-
-## Clicking it applies +15 s exactly once and uses it up for good: a second click, a retry and the
-## next level have nothing left, and the shop does not sell a second one.
-func _check_boost_used_once() -> void:
-	await _buy_boost_after_level_4()
-	_press("ContinueButton")
-	_press("BoostYes")
-	await _start()
-	var before := _oxygen()
-	var button := main.get("_boost_button") as BoostButton
-	button.activated.emit()
-	button.activated.emit() # A double click.
-	var once := true
-	for index in range(before.size()):
-		once = once and is_equal_approx(manager.survivors[index].oxygen_remaining, before[index] + 15.0)
-	_expect(once, "Two quick clicks give everyone in the water +15 s once, not twice")
-	_expect(not economy.has_boost and economy.boost_used and not manager.boost_armed and not _boost_button_shown(),
-		"The boost is used up and its button is gone")
-	var after := _oxygen()
-	_expect(not manager.activate_boost() and _oxygen() == after, "A further activation does nothing")
-	for index in range(3):
-		_lose(manager.survivors[index])
-	_press("ReplayButton")
-	await _start()
-	_expect(not manager.boost_armed and not _boost_button_shown() and not economy.has_boost, "A retry does not bring a used boost back")
-	_deliver_everyone()
-	_press("ContinueButton")
-	_expect(manager.level_number == 6 and _menu_node("BoostQuestion") == null and main.get("_intro_active") == true,
-		"The next level starts without the question: there is nothing left to bring")
-	_expect(manager.shop_status("boost") == "used" and not economy.purchase("boost", 6) and not economy.has_boost,
-		"The shop does not sell a second one (once per campaign, as before): its card says USED")
-
-
-## The boost survives going back and forth between the results, the shop and the level map.
-func _check_boost_kept_through_shop_and_map() -> void:
-	await _win_level(4)
 	economy.points = 400
-	economy.shop_tour_seen = true # (fixture) the guided first visit has been seen
-	_press("ShopButton")
-	_press("BuyButton_boost")
-	_expect(economy.has_boost and economy.points == 0 and _card_state("boost") == "owned" and (_menu_node("BuyButton_boost") as Button).text == "READY TO USE",
-		"Bought in the shop from the LEVEL COMPLETE screen: READY TO USE")
-	_press("ShopBack")
-	_expect(_menu_node("ContinueButton") != null and economy.has_boost, "Back on LEVEL COMPLETE it is still owned")
-	_press("LevelsButton")
-	_expect(_menu_node("LevelGrid") != null and economy.has_boost, "On the level map it is still owned")
-	_press("MapShopButton")
-	_expect(_card_state("boost") == "owned" and economy.has_boost and economy.points == 0 and (_menu_node("BuyButton_boost") as Button).text == "READY TO USE",
-		"In the shop again: still READY TO USE, no refund and no second charge")
-	_press("ShopBack")
-	_press("MapShopButton")
-	_press("ShopBack")
-	_expect(_menu_node("LevelGrid") != null and economy.has_boost and economy.purchases.size() == 1, "Shop and map back and forth: still the one boost")
-	_press("PlayButton_3")
-	_expect(manager.level_number == 3 and _menu_node("BoostQuestion") != null, "Replaying an earlier level from the map offers it too")
-	_press("BoostNo")
+	_expect(manager.shop_status("boost") == "" and manager.buy("boost") and economy.boost_charges == 3, "The shop sells a new pack of three once all are spent")
+
+
+## A charge added but never used comes back: on a retry, on leaving for the map, after a win.
+func _check_boost_refunded_when_unused() -> void:
+	await _buy_boost_after_level_4()
+	_press("ContinueButton")
 	await _start()
+	_expect(manager.arm_boost() and economy.boost_charges == 2, "(setup) one charge added to Level 5")
+	_lose(manager.survivors[0])
+	_lose(manager.survivors[1])
+	_lose(manager.survivors[2])
+	_expect(manager.result == RescueGameManager.Result.SURVIVOR_LOST and not manager.boost_armed and economy.boost_charges == 3,
+		"The level was lost without using it: the charge is given back")
+	main.call("_retry_round")
+	await _start()
+	_expect(_boost_button_shown() and not (main.get("_boost_button") as BoostButton).armed and economy.boost_charges == 3, "RETRY: 3 LEFT with a + again")
+	manager.arm_boost()
 	_deliver_everyone()
-	_press("LevelsButton")
-	_press("PlayButton_5")
-	_expect(manager.level_number == 5 and _menu_node("BoostQuestion") != null, "Then Level 5 from the map: offered again")
-	_press("BoostYes")
+	_expect(manager.result == RescueGameManager.Result.VICTORY and economy.boost_charges == 3, "Won without needing it: the charge is given back")
+	main.call("_begin_level_intro")
 	await _start()
-	_expect(manager.boost_armed and _boost_button_shown() and economy.has_boost and not economy.boost_used, "and it is there to use in Level 5")
+	manager.arm_boost()
+	main.call("_show_level_map")
+	_expect(economy.boost_charges == 3 and not manager.boost_armed, "Leaving for the map gives it back too")
 
 
-## With no charge a press does nothing, and with a charge nothing outside a running, unpaused level
-## uses it up.
+## With no charge a press does nothing, and nothing outside a running, unpaused level uses it up.
 func _check_boost_without_charge() -> void:
 	await _win_level(4)
 	_press("ContinueButton")
 	await _start()
 	var before := _oxygen()
 	main.call("_on_boost_pressed")
-	_expect(not _boost_button_shown() and not economy.boost_used and not economy.has_boost and _oxygen() == before,
+	main.call("_on_boost_add_pressed")
+	_expect(not _boost_button_shown() and not manager.boost_armed and not economy.has_boost and _oxygen() == before,
 		"Without a boost there is no button, and a stray press changes nobody's air")
-	manager.boost_armed = true # (fixture) the flag alone, with no boost owned
-	_expect(not manager.activate_boost() and _oxygen() == before and not economy.boost_used, "Even then nothing happens without a charge")
 	await _boot()
 	await _buy_boost_after_level_4()
 	_press("ContinueButton")
-	_press("BoostYes")
 	main.call("_advance_intro", DT)
-	_expect(main.get("_intro_active") == true and not manager.activate_boost() and economy.has_boost, "A click during the countdown does not use it")
+	manager.arm_boost()
+	_expect(main.get("_intro_active") == true and not manager.activate_boost() and manager.boost_armed, "Using it during the countdown does nothing")
 	await _start()
 	main.call("_toggle_pause")
 	before = _oxygen()
 	main.call("_on_boost_pressed")
-	_expect(economy.has_boost and manager.boost_armed and _oxygen() == before, "A click while paused does not use it")
+	_expect(manager.boost_armed and _oxygen() == before, "A click while paused does not use it")
 	main.call("_toggle_pause")
 	manager._end_round(RescueGameManager.Result.SURVIVOR_LOST) # (fixture) the level just ended
-	_expect(not manager.activate_boost() and economy.has_boost, "Nor does one after the level has ended")
+	_expect(not manager.activate_boost() and economy.boost_charges == 3, "Nor does one after the level has ended (and the charge is back)")
 
 
 ## A real left click on the boost button, pushed through the viewport at its centre.
@@ -682,13 +582,12 @@ func _clear_the_water(people: Array[Survivor]) -> void:
 			manager.try_interact()
 
 
-## With nobody alive in the water the boost is greyed out, a click does nothing and the boost is kept
-## for a later level, where it works as before.
+## With nobody alive in the water the added boost is greyed out and a click does nothing.
 func _check_boost_needs_someone_in_water() -> void:
 	await _buy_boost_after_level_4()
 	_press("ContinueButton")
-	_press("BoostYes")
 	await _start()
+	manager.arm_boost()
 	var button := main.get("_boost_button") as BoostButton
 	_expect(_boost_button_shown() and button.usable and manager.can_use_boost(), "With people in the water the boost button is lit and usable")
 	var people: Array[Survivor] = []
@@ -701,82 +600,7 @@ func _check_boost_needs_someone_in_water() -> void:
 	var before := _oxygen()
 	_click_boost_button()
 	button.activated.emit() # Even a click that got through.
-	_expect(economy.has_boost and not economy.boost_used and manager.boost_armed and _oxygen() == before,
-		"A click with nobody in the water does nothing and keeps the boost")
-	_expect(not manager.activate_boost() and economy.has_boost, "and so does a direct activation")
-	boat.global_position = harbor.global_position
-	manager.try_interact()
-	_expect(manager.result == RescueGameManager.Result.VICTORY and economy.has_boost, "Level 5 won: the boost is still owned")
-	_press("ContinueButton")
-	_expect(manager.level_number == 6 and _menu_node("BoostQuestion") != null, "and it is offered before Level 6")
-	_press("BoostYes")
-	await _start()
-	_expect(_boost_button_shown() and button.usable, "In Level 6, with people in the water, it is lit again")
-	before = _oxygen()
-	_click_boost_button()
-	var plus := true
-	for index in range(before.size()):
-		plus = plus and is_equal_approx(manager.survivors[index].oxygen_remaining, before[index] + 15.0)
-	_expect(plus and not economy.has_boost and economy.boost_used and not _boost_button_shown(),
-		"A real click there gives everyone in the water +15 s and uses it up, once")
-
-
-## Level 10: before the last signal goes up the boost works for the people in the water and gives
-## the last signal nothing. Once everyone else is aboard or home and the last signal has not come
-## yet, it is greyed out and kept; when the signal goes up it lights again and works.
-func _check_boost_before_the_last_signal() -> void:
-	await _win_level(9)
-	economy.points = 400
-	_expect(manager.buy("boost"), "(setup) the boost is bought after Level 9")
-	main.call("_show_level_complete")
-	_press("ContinueButton")
-	_press("BoostYes")
-	await _start()
-	var people: Array[Survivor] = []
-	people.assign(manager.survivors)
-	var last := people.pop_back() as Survivor
-	_expect(manager.level_number == 10 and last.state == Survivor.State.DORMANT and manager.active_count() == people.size(),
-		"(setup) Level 10: the last signal has not gone up yet")
-	# Bring everyone home except one: one survivor left in the water.
-	var in_water := people.pop_back() as Survivor
-	_clear_the_water(people)
-	boat.global_position = harbor.global_position
-	manager.try_interact()
-	var button := main.get("_boost_button") as BoostButton
-	_expect(manager.active_count() == 1 and _boost_button_shown() and button.usable, "One survivor still in the water: the button is lit")
-	var air := in_water.oxygen_remaining
-	var signal_air := last.oxygen_remaining
-	_click_boost_button()
-	_expect(is_equal_approx(in_water.oxygen_remaining, air + 15.0) and is_equal_approx(last.oxygen_remaining, signal_air) and last.state == Survivor.State.DORMANT,
-		"Before the last signal goes up the boost works: +15 s in the water, nothing for the signal still to come")
-	_expect(not economy.has_boost and economy.boost_used, "It is used up, once")
-
-	# Again, now with everyone else aboard or home before the signal goes up.
-	await _boot()
-	await _win_level(9)
-	economy.points = 400
-	manager.buy("boost")
-	main.call("_show_level_complete")
-	_press("ContinueButton")
-	_press("BoostYes")
-	await _start()
-	people.assign(manager.survivors)
-	last = people.pop_back() as Survivor
-	_clear_the_water(people)
-	button = main.get("_boost_button") as BoostButton
-	_expect(manager.round_active and manager.active_count() == 0 and last.state == Survivor.State.DORMANT,
-		"(setup) Level 10: everyone else aboard or home, the last signal not up yet")
-	_expect(_boost_button_shown() and not button.usable, "Before the last signal goes up, with nobody in the water, the button is greyed out")
-	var before := _oxygen()
-	_click_boost_button()
-	_expect(economy.has_boost and manager.boost_armed and _oxygen() == before, "A click then does nothing and keeps the boost")
-	manager._check_last_signal() # (no frames pass here) the signal goes up
-	_expect(last.state == Survivor.State.ACTIVE and _boost_button_shown() and button.usable, "When the last signal goes up the button lights again")
-	signal_air = last.oxygen_remaining
-	var aboard := people[-1].oxygen_remaining
-	_click_boost_button()
-	_expect(is_equal_approx(last.oxygen_remaining, signal_air + 15.0) and is_equal_approx(people[-1].oxygen_remaining, aboard) and not economy.has_boost,
-		"A click now gives the last survivor +15 s (not the one aboard) and uses the boost up")
+	_expect(manager.boost_armed and _oxygen() == before, "A click with nobody in the water does nothing and keeps the boost")
 
 
 func _check_showcase() -> void:
@@ -942,7 +766,7 @@ func _check_full_campaign_and_restart() -> void:
 	_expect(_menu_node("ShopButton") == null and not manager.can_shop(), "There is no shop after the last level")
 	_expect(_menu_contains("Upgrades bought: none.") and _menu_contains("Light Points left: 2500"), "The summary lists the upgrades bought (none here)")
 	economy.restore(["capacity", "capacity_2", "engine", "boost", "dinghy"]) # (fixture) a campaign that bought things
-	economy.boost_used = true
+	economy.boost_charges = 2
 	economy.purchases.append({"id": "capacity", "tier": 1, "price": 300, "after_level": 2})
 	manager.apply_upgrades()
 	_press("RestartButton")
@@ -956,7 +780,7 @@ func _check_full_campaign_and_restart() -> void:
 func _check_catalog() -> void:
 	_expect(ShopCatalog.ids() == ["capacity", "engine", "light", "boost", "dinghy"], "The shop sells exactly five upgrades, in card order")
 	var prices := {"capacity": [300, 450], "engine": [300, 400], "light": [200, 300], "boost": [400], "dinghy": [600]}
-	var unlocks := {"capacity": 3, "engine": 4, "boost": 5, "light": 6, "dinghy": 7}
+	var unlocks := {"capacity": 3, "engine": 4, "boost": 3, "light": 6, "dinghy": 7}
 	for id in prices:
 		var tiers: Array = prices[id]
 		var same := ShopCatalog.max_level(id) == tiers.size() and ShopCatalog.tier_price(id, tiers.size() + 1) == 0 and ShopCatalog.tier_price(id, 0) == 0
@@ -968,11 +792,9 @@ func _check_catalog() -> void:
 	_expect(ShopCatalog.total_cost() == 2950, "Everything together costs 2950 Light Points")
 	_expect(ShopCatalog.is_tiered("capacity") and ShopCatalog.is_tiered("engine") and ShopCatalog.is_tiered("light") and not ShopCatalog.is_tiered("boost") and not ShopCatalog.is_tiered("dinghy"),
 		"Capacity, engine and light have tiers; the boost and the dinghy do not")
-	var one_each := true
-	for level in range(3, 8):
-		one_each = one_each and ShopCatalog.unlocking_at(level).size() == 1
-	_expect(one_each and ShopCatalog.unlocking_at(8).is_empty() and ShopCatalog.unlocking_at(9).is_empty() and ShopCatalog.unlocking_at(10).is_empty(),
-		"Levels 3-7 each open one upgrade; Levels 8-10 open none")
+	_expect(ShopCatalog.unlocking_at(3) == ["capacity", "boost"] and ShopCatalog.unlocking_at(4) == ["engine"] and ShopCatalog.unlocking_at(5).is_empty()
+		and ShopCatalog.unlocking_at(6) == ["light"] and ShopCatalog.unlocking_at(7) == ["dinghy"] and ShopCatalog.unlocking_at(8).is_empty() and ShopCatalog.unlocking_at(10).is_empty(),
+		"Level 3 opens capacity and the boost (air is shorter from there), 4 the engine, 6 the light, 7 the dinghy")
 	var titles: Array[String] = []
 	for entry in ShopCatalog.UPGRADES:
 		titles.append(entry["title"])
@@ -1087,30 +909,26 @@ func _check_engine_and_light_tiers() -> void:
 	_expect(dark, "At full and half darkness the beam is the night beam + 220 px, and stays so (%.0f px)" % lighthouse.beam_length)
 
 
-## The Oxygen Boost: BUY, READY TO USE, USED (once per campaign). The dinghy: BUY, OWNED.
+## The Oxygen Boost: BUY (three charges), N LEFT, and a new pack once all are spent. The dinghy: BUY, OWNED.
 func _check_boost_and_dinghy_cards() -> void:
-	await _win_level(4) # The boost opens for Level 5.
+	await _win_level(4)
 	economy.points = 400
 	_open_shop()
-	_expect(_card_reads("boost") == "OXYGEN BOOST | SINGLE USE | Current: not bought | Once per campaign, for all in the water | BUY  ·  400 POINTS"
-		and _card_text("boost", "Detail") == "+15 seconds of oxygen", "Boost before purchase: %s" % _card_reads("boost"))
+	_expect(_card_reads("boost") == "OXYGEN BOOST | 3 CHARGES | Current: not bought | 3 charges · +15 s for all in the water | BUY  ·  400 POINTS"
+		and _card_text("boost", "Detail") == "3 charges: +15 s of oxygen each, use them when you like", "Boost before purchase: %s" % _card_reads("boost"))
 	_expect(_card_reads("dinghy").ends_with("LOCKED") and _card_text("dinghy", "Status") == "Unlocks at Level 7", "The dinghy is locked until Level 7")
 	_press("BuyButton_boost")
 	_press("BuyButton_boost")
-	_expect(economy.has_boost and economy.points == 0 and economy.purchases.size() == 1, "Bought once for 400; the double click buys nothing more")
-	_expect(_card_reads("boost") == "OXYGEN BOOST | SINGLE USE | Current: ready to use | Once per campaign, for all in the water | READY TO USE" and _card_button("boost").disabled
-		and _card_state("boost") == "owned" and _card_text("boost", "Status") == "Offered before your next level", "Bought: READY TO USE")
-	_expect(_menu_contains("OXYGEN BOOST READY!") or (main.get("_shop_spot") as ShopSpotlight).find_child("ShopCelebration", false, false) != null, "Its stamp says OXYGEN BOOST READY!")
-	_expect(economy.use_boost() and economy.boost_used and not economy.has_boost, "(setup) used in a level (the economy's own path)")
+	_expect(economy.boost_charges == 3 and economy.points == 0 and economy.purchases.size() == 1, "Bought once for 400: three charges; the double click buys nothing more")
+	_expect(_card_reads("boost") == "OXYGEN BOOST | 3 CHARGES | Current: 3 of 3 charges left | 3 charges · +15 s for all in the water | 3 LEFT" and _card_button("boost").disabled
+		and _card_state("boost") == "owned", "Bought: 3 LEFT (%s)" % _card_reads("boost"))
+	_expect(economy.use_boost() and economy.use_boost() and economy.use_boost() and economy.boost_used and not economy.has_boost, "(setup) all three charges used")
 	economy.points = 5000
 	main.call("_refresh_shop_ui")
-	_expect(_card_reads("boost") == "OXYGEN BOOST | SINGLE USE | Current: used this campaign | Once per campaign, for all in the water | USED" and _card_button("boost").disabled
-		and _card_state("boost") == "used" and _card_text("boost", "Status") == "Used: once per campaign", "Used: USED, not OWNED forever")
-	var pips := _menu_node("ShopCard_boost").find_child("TierPips", true, false) as TierPips
-	_expect(pips.spent and pips.total == 1, "Its single bar is drawn hollow")
 	_after_double_click_window()
+	_expect(_card_state("boost") == "active" and not _card_button("boost").disabled, "All spent: the card sells a new pack")
 	_press("BuyButton_boost")
-	_expect(not manager.buy("boost") and economy.points == 5000 and economy.boost_used and economy.purchases.size() == 1, "Even with 5000 points there is no second boost")
+	_expect(economy.boost_charges == 3 and economy.points == 4600 and economy.purchases.size() == 2, "A second pack: three more charges for 400")
 	# The dinghy.
 	await _boot()
 	await _win_level(6)
@@ -1332,8 +1150,8 @@ func _check_economy_scenarios() -> void:
 		var bought: Dictionary = _simulate_campaign(high, chain, levels)["bought"]
 		for key in bought:
 			earliest[key] = bought[key]
-	_expect(earliest == {"capacity1": 3, "capacity2": 5, "engine1": 4, "engine2": 5, "light1": 6, "light2": 6, "boost1": 5, "dinghy1": 7},
-		"Earliest levels: capacity 3 / 5, engine 4 / 5, light 6 / 6, boost 5, dinghy 7 (%s)" % str(earliest))
+	_expect(earliest == {"capacity1": 3, "capacity2": 5, "engine1": 4, "engine2": 5, "light1": 6, "light2": 6, "boost1": 3, "dinghy1": 7},
+		"Earliest levels: capacity 3 / 5, engine 4 / 5, light 6 / 6, boost 3, dinghy 7 (%s)" % str(earliest))
 	# Nothing is ever negative, and not everything can be bought.
 	var never_negative := true
 	for stars in [high, average, low]:

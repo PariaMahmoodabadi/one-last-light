@@ -66,8 +66,8 @@ func _run() -> void:
 
 func _check_boost_rules_unchanged() -> void:
 	var entry := ShopCatalog.upgrade("boost")
-	_expect(int(entry["unlock_level"]) == 5 and entry["tiers"] == [400] and is_equal_approx(RescueGameManager.BOOST_SECONDS, 15.0) and ShopCatalog.max_level("boost") == 1,
-		"The Oxygen Boost is unchanged: unlocks at Level 5, 400 LP, +15 s, bought once per campaign")
+	_expect(int(entry["unlock_level"]) == 3 and entry["tiers"] == [400] and is_equal_approx(RescueGameManager.BOOST_SECONDS, 15.0) and RescueEconomy.BOOST_CHARGES == 3,
+		"The Oxygen Boost: unlocks at Level 3, 400 LP for three charges, +15 s, used when the player likes")
 
 
 func _check_oxygen_curve() -> void:
@@ -239,15 +239,16 @@ func _check_boost_in_hard_levels() -> void:
 	# 7. Boost available: offered before Level 8, taken through the question.
 	main.call("_leave_level")
 	manager.economy.reset_campaign()
-	manager.economy.levels["boost"] = 1 # (fixture) bought
+	manager.economy.levels["boost"] = 1 # (fixture) bought, with its last charge left
+	manager.economy.boost_charges = 1
 	for number in range(1, 8):
 		manager.economy.best_stars[number] = 3 # (fixture) Levels 1-7 won
 	manager.load_level(7)
 	main.set("_briefing_seen", true)
 	manager.next_layout_seed = 140
-	main.call("_ask_boost")
-	_expect(main.find_child("BoostQuestion", true, false) != null, "Level 8: with the boost owned, the player is asked to take it along")
-	main.call("_answer_boost", true)
+	main.call("_begin_level_intro")
+	main.call("_on_boost_add_pressed")
+	_expect(manager.boost_armed and manager.economy.boost_charges == 0, "Level 8: the + during the countdown adds the last charge to the level")
 	await _finish_intro()
 	# 9. Too early: during the countdown nothing happens (checked by the progression suite too).
 	_expect(manager.boost_armed and manager.can_use_boost(), "Level 8: once the level runs, the boost can be used")
@@ -274,7 +275,7 @@ func _check_boost_in_hard_levels() -> void:
 	# 8. Consumed: not offered again, no button, and the next level is still won.
 	main.call("_leave_level")
 	manager.load_level(8)
-	_expect(not manager.economy.has_boost and not manager.boost_armed, "Level 9: the spent boost is not offered again")
+	_expect(not manager.economy.has_boost and not manager.boost_armed, "Level 9: with every charge spent there is no boost")
 	manager.next_layout_seed = 141
 	manager.start_round()
 	await _frames(2)
@@ -405,11 +406,13 @@ func _start(number: int, layout_seed: int, capacity: int, engine: int, boost: bo
 	manager.economy.levels["capacity"] = capacity - manager.economy.starting_capacity # (fixture)
 	manager.economy.levels["engine"] = engine # (fixture)
 	if boost:
-		manager.economy.levels["boost"] = 1 # (fixture) bought
+		manager.economy.levels["boost"] = 1 # (fixture) bought: one charge left
+		manager.economy.boost_charges = 1
 	manager.load_level(number - 1)
-	manager.boost_armed = boost # (fixture) "YES, BRING IT"
 	manager.next_layout_seed = layout_seed
 	manager.start_round()
+	if boost:
+		manager.arm_boost() # (fixture) the + at the start of the level
 	_prepare_bot()
 	await physics_frame
 

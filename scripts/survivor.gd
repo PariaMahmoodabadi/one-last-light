@@ -152,6 +152,16 @@ func awaken(budget: float) -> void:
 	_pulse_time = 1.0
 
 
+## A passenger whose boat was caught by a whirlpool fell into the water and drowned.
+func drown() -> void:
+	if state != State.ON_BOAT and state != State.ACTIVE:
+		return
+	state = State.LOST
+	oxygen_remaining = 0.0
+	_hide_contact()
+	lost.emit(self)
+
+
 ## Oxygen Boost: extra seconds for someone still in the water.
 func add_oxygen(seconds: float) -> void:
 	if state != State.ACTIVE:

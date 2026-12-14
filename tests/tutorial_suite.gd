@@ -12,7 +12,7 @@ const SPEC := [
 		"lines": [
 			"People are drowning. Rescue them with your boat.",
 			"Steer with WASD or the arrow keys. Aim the lighthouse with your mouse.",
-			"Press E to pick people up, and E at the harbor to drop them off.",
+			"Press Shift to pick people up, and Shift at the harbor to drop them off.",
 		],
 	},
 ]
@@ -70,8 +70,8 @@ func _check_tutorial_matches_game_rules() -> void:
 	var durations_ok := true
 	for person in people:
 		durations_ok = durations_ok and is_equal_approx(person.visibility_memory_duration, 3.0)
-	_expect(manager.levels.size() == 10 and is_equal_approx(manager.level.time_limit, 240.0),
-		"Tutorial numbers match the rules: 10 levels and a 4-minute timer")
+	_expect(manager.levels.size() == 15 and is_equal_approx(manager.level.time_limit, 240.0),
+		"Tutorial numbers match the rules: 15 levels and a 4-minute timer")
 	_expect(boat.capacity == 1 and durations_ok,
 		"Tutorial numbers match the rules: 1 starting seat, 3 seconds of visibility memory")
 	var all_text := ""
@@ -104,7 +104,7 @@ func _check_input_isolation() -> void:
 	var person := people[0]
 	var beam := lighthouse.beam_angle
 	var spawn := boat.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_key(KEY_ESCAPE)
 	_right_click(person) # Right-click no longer does anything in the game.
 	Input.action_press("move_right")
@@ -118,7 +118,7 @@ func _check_input_isolation() -> void:
 	_expect(not paused and main.get("_tutorial_open") == true and main.get("_tutorial_step") == 0 and _node("TutorialLaunch") != null,
 		"Esc neither pauses the game nor dismisses the tutorial")
 	boat.global_position = person.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	manager.try_interact()
 	_expect(boat.passengers.is_empty() and person.state == Survivor.State.ACTIVE and manager.delivered_count == 0,
 		"E beside a survivor cannot rescue anyone before launch")
@@ -150,7 +150,7 @@ func _check_launch() -> void:
 	_expect(manager.time_remaining < 240.0 and people[0].oxygen_remaining < people[0].oxygen_duration,
 		"Timer and oxygen run after launch")
 	boat.global_position = people[0].global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(boat.passengers.size() == 1 and people[0].state == Survivor.State.ON_BOAT, "E rescues normally after launch")
 
 
@@ -167,12 +167,12 @@ func _check_pause_results_upgrade_and_replay() -> void:
 
 	# Finish Level 1: deliver both survivors. The level completes with its rating and points.
 	boat.global_position = harbor.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(manager.delivered_count == 1 and manager.round_active, "One of two delivered: Level 1 goes on")
 	boat.global_position = people[1].global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	boat.global_position = harbor.global_position
-	_key(KEY_E)
+	_key(KEY_SHIFT)
 	_expect(manager.delivered_count == 2 and manager.result == RescueGameManager.Result.VICTORY and manager.level_stars == 3 and manager.points == 200,
 		"Delivering both Level 1 survivors quickly wins the level with 3 stars and 200 Light Points")
 	_expect(_menu_contains("LEVEL 1 COMPLETE") and _menu_contains("+200 Light Points"), "The results screen shows LEVEL 1 COMPLETE with the points earned")

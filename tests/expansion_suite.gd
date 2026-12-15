@@ -239,33 +239,33 @@ func _check_layout_rules() -> void:
 
 
 func _check_night() -> void:
-	manager.load_level(5) # Level 6
-	_expect(is_equal_approx(manager.darkness, 0.6) and is_equal_approx(lighthouse.beam_length, 660.0 * (1.0 - 0.6 * 0.6)), "Level 6: night shortens the beam to %.0f px" % lighthouse.beam_length)
+	manager.load_level(11) # Level 12
+	_expect(is_equal_approx(manager.darkness, 0.6) and is_equal_approx(lighthouse.beam_length, 660.0 * (1.0 - 0.6 * 0.6)), "Level 12: night shortens the beam to %.0f px" % lighthouse.beam_length)
 	economy.levels["light"] = 1
 	manager.apply_upgrades()
-	_expect(is_equal_approx(lighthouse.beam_length, 660.0 * 0.64 + 110.0), "Level 6: Lighthouse Power 1/2 adds its full 110 px at night (%.0f px)" % lighthouse.beam_length)
+	_expect(is_equal_approx(lighthouse.beam_length, 660.0 * 0.64 + 110.0), "Level 12: Lighthouse Power 1/2 adds its full 110 px at night (%.0f px)" % lighthouse.beam_length)
 	var corner := Vector2(114, 478)
 	_expect(corner.distance_to(lighthouse.global_position) <= lighthouse.beam_length and corner.distance_to(lighthouse.global_position) > 660.0 * 0.64,
-		"Level 6: with it the beam reaches the far corners again; without it, it does not")
+		"Level 12: with it the beam reaches the far corners again; without it, it does not")
 	economy.levels.clear()
-	await _start_level(8)
-	_expect(is_equal_approx(manager.darkness, 0.15), "Level 8 starts at darkness 0.15")
-	manager._process(50.0)
-	_expect(is_equal_approx(manager.darkness, 0.525) and is_equal_approx(lighthouse.night_scale, 1.0 - 0.6 * 0.525), "Level 8: after 50 s the dark has grown halfway (0.525)")
+	await _start_level(13)
+	_expect(is_equal_approx(manager.darkness, 0.4), "Level 13 starts at darkness 0.4")
+	manager._process(60.0)
+	_expect(is_equal_approx(manager.darkness, 0.7) and is_equal_approx(lighthouse.night_scale, 1.0 - 0.6 * 0.7), "Level 13: after 60 s the dark has grown halfway (0.7)")
 	manager._process(80.0)
-	_expect(is_equal_approx(manager.darkness, 0.9), "Level 8: after the ramp it stays at 0.9")
+	_expect(is_equal_approx(manager.darkness, 1.0), "Level 13: after the ramp it stays at 1.0")
 	main.call("_redraw_sea_if_needed")
-	_expect(is_equal_approx(main.get("_drawn_darkness"), 0.9), "The water is drawn as dark as the level is")
+	_expect(is_equal_approx(main.get("_drawn_darkness"), 1.0), "The water is drawn as dark as the level is")
 	main.call("_begin_level_intro")
-	_expect(is_equal_approx(manager.darkness, 0.15), "A retry starts in the evening light again")
+	_expect(is_equal_approx(manager.darkness, 0.4), "A retry starts in the evening light again")
 
 
 func _check_flares() -> void:
-	await _start_level(7)
+	await _start_level(8)
 	var flares := main.get("_flares") as DistressFlares
 	_expect(flares != null and flares.get_parent() == main.get_node("World"), "The flares are drawn on the chart")
 	var person := manager.survivors[0]
-	_expect(flares.interval_for(0) == 4.0, "Level 7: a survivor the beam has not found fires a flare every 4 s")
+	_expect(flares.interval_for(0) == 5.0, "Level 8: a survivor the beam has not found fires a flare every 5 s")
 	var fired := false
 	for step in range(300):
 		flares._process(DT)
@@ -275,13 +275,13 @@ func _check_flares() -> void:
 	_expect(flares.interval_for(0) == 0.0, "Once lit, no more flares (the beam shows the air instead)")
 	_expect(not person.visible or person.discovered, "(a flare never reveals the air label by itself)")
 	await _boot()
-	await _start_level(6)
+	await _start_level(7)
 	flares = main.get("_flares") as DistressFlares
 	var all_fire := true
 	for index in range(manager.survivors.size()):
 		if manager.survivors[index].state == Survivor.State.ACTIVE and not manager.survivors[index].discovered:
 			all_fire = all_fire and flares.interval_for(index) == 6.0
-	_expect(all_fire, "Level 6: every survivor the beam has not found fires a flare (every 6 s)")
+	_expect(all_fire, "Level 7: every survivor the beam has not found fires a flare (every 6 s)")
 	await _boot()
 	await _start_level(3)
 	flares = main.get("_flares") as DistressFlares
@@ -548,7 +548,7 @@ func _check_presentation() -> void:
 	manager.load_level(5)
 	main.call("_begin_level_intro")
 	var card := main.get("_title_card") as Panel
-	_expect(card.visible and (main.get("_title_heading") as Label).text == "LEVEL 6  ·  THE DARKENING SEA" and (main.get("_title_text") as Label).text == manager.level.intro_text,
+	_expect(card.visible and (main.get("_title_heading") as Label).text == "LEVEL 6  ·  SPINNING WATERS" and (main.get("_title_text") as Label).text == manager.level.intro_text,
 		"Level 6 opens with its title card under the countdown")
 	var guard := 0
 	while main.get("_intro_active") == true and guard < 400:
@@ -564,7 +564,7 @@ func _check_presentation() -> void:
 	await _boot()
 	await _start_level(5)
 	_deliver_everyone()
-	_expect(_menu_node("NextTitle") != null and (_menu_node("NextTitle") as Label).text == "NEXT  ·  LEVEL 6  ·  THE DARKENING SEA" and _menu_node("NextTeaser") != null,
+	_expect(_menu_node("NextTitle") != null and (_menu_node("NextTitle") as Label).text == "NEXT  ·  LEVEL 6  ·  SPINNING WATERS" and _menu_node("NextTeaser") != null,
 		"Level 5's results screen teases Level 6")
 	_expect((_menu_node("ContinueButton") as Button).text == "CONTINUE TO LEVEL 6", "and continues to it: Level 5 is no longer the end")
 	await _boot()

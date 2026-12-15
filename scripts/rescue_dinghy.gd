@@ -163,12 +163,14 @@ func _route_to(point: Vector2) -> PackedVector2Array:
 func _draw() -> void:
 	if not enabled:
 		return
-	# While docked during a level, the reach of the dinghy around the harbor.
-	if phase == Phase.DOCKED and running:
+	# The reach of the dinghy around the harbor, all through the level: while it is out on a rescue
+	# too, so the player always sees which survivors it can fetch.
+	if running:
 		var centre := harbor_center - global_position
+		var alpha := 0.34 if phase == Phase.DOCKED else 0.26
 		for segment in range(48):
 			var start := segment * TAU / 48.0
-			draw_arc(centre, RANGE, start, start + TAU / 96.0, 3, Color(1.0, 0.62, 0.3, 0.22), 1.5, true)
+			draw_arc(centre, RANGE, start, start + TAU / 96.0, 3, Color(1.0, 0.62, 0.3, alpha), 1.5, true)
 	if phase == Phase.OUTBOUND and is_instance_valid(target):
 		var aim := target.global_position - global_position
 		draw_dashed_line(Vector2.ZERO, aim, Color(1.0, 0.65, 0.35, 0.45), 1.5, 6.0, true)

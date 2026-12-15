@@ -32,6 +32,8 @@ const ISLAND_GAP := 30.0
 const HARBOR_GAP := 190.0
 const ARRIVAL_GAP := 30.0
 const CANDIDATES := 4
+## Rocks that fill the open sea (see place_near) look at this many spots and take the emptiest.
+const FILL_CANDIDATES := 24
 const TRIES := 600
 ## Rocks near the survivors (place_near): open water between a rock's edge and a survivor's centre
 ## (the boat's pickup ring of 48 px plus its hull), and how far beyond that a rock may lie. The
@@ -89,7 +91,11 @@ func place_near(rocks: Array, count: int, context: Dictionary, anchors: Array, s
 		return place(rocks, count, context)
 	var order := anchors.duplicate()
 	_shuffle(order)
-	var near_count := mini(count, order.size() * NEAR_PER_SURVIVOR) if start != Vector2.INF else count
+	# Half the reef crowds the survivors, a quarter lies on the ways out to them, and the rest
+	# fills the biggest open gaps on the chart, so the reef never splits into two halves with an
+	# empty middle or piles up in one corner.
+	var near_count := mini(ceili(count * 0.5), order.size() * NEAR_PER_SURVIVOR) if start != Vector2.INF else count
+	var way_count := near_count + roundi(count * 0.25) if start != Vector2.INF else count
 	var specs: Array = []
 	var variants: Array = []
 	for index in range(count):
@@ -103,8 +109,10 @@ func place_near(rocks: Array, count: int, context: Dictionary, anchors: Array, s
 			var anchor: Vector2 = order[(index + k) % order.size()]
 			if index < near_count:
 				spot = _pick_near(specs, radius, variant, context, anchor)
-			else:
+			elif index < way_count:
 				spot = _pick_on_way(specs, radius, variant, context, start, anchor)
+			else:
+				spot = _pick(specs, radius, variant, context, FILL_CANDIDATES)
 			if spot != Vector2.INF:
 				break
 		if spot == Vector2.INF:
@@ -169,7 +177,7 @@ func _pick_near(placed: Array, radius: float, variant: int, context: Dictionary,
 	return best
 
 
-func _pick(placed: Array, radius: float, variant: int, context: Dictionary) -> Vector2:
+func _pick(placed: Array, radius: float, variant: int, context: Dictionary, candidates: int = CANDIDATES) -> Vector2:
 	var sea := SurvivorLayout.SEA.grow(-(radius + PASSAGE))
 	var best := Vector2.INF
 	var best_gap := -1.0
@@ -185,7 +193,7 @@ func _pick(placed: Array, radius: float, variant: int, context: Dictionary) -> V
 			best_gap = gap
 			best = point
 		found += 1
-		if found >= CANDIDATES:
+		if found >= candidates:
 			break
 	return best
 

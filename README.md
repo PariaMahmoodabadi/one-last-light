@@ -45,7 +45,7 @@ Made with Godot 4.7.2 for the course *Game Production and Management* at the Uni
 
 ### An illustrated sea
 
-The ocean, lighthouse island, rocks, survivors, boats, harbor pier, HUD, stars and shop cards all use the project's own artwork. The boat changes with its number of seats. Levels 6–10 are played at night, when the beam is shorter and survivors outside it fire distress flares.
+The ocean, lighthouse island, rocks, survivors, boats, harbor pier, HUD, stars and shop cards all use the project's own artwork. The boat changes with its number of seats. From Level 7 the levels are played at night, when the beam is shorter and survivors it has not found yet fire red distress flares.
 
 ### Whirlpools, from Level 5
 
@@ -61,11 +61,11 @@ Whirlpools are placed on the way out to the survivors (on the line from the pier
 
 <br clear="right">
 
-### Engine damage, Levels 8–10
+### Engine damage, from Level 11
 
 <img src="docs/screenshots/engine-damage-level-8.jpg" width="440" align="right" alt="Level 8: smoke behind the damaged boat, ENGINE 75% in the header and the engine-damaged message in the footer">
 
-From Level 8, ramming a rock at speed damages the engine: each hit costs 25 % of its health (shown as ENGINE % in the header) and the boat gets slower with every hit, down to half speed. A rescue does not repair it; the Boat Engine upgrade makes each hit hurt less. Light bumps don't count.
+From Level 11, ramming a rock at speed damages the engine: each hit costs 25 % of its health (shown as ENGINE % in the header) and the boat gets slower with every hit, down to half speed. A rescue does not repair it; the Boat Engine upgrade makes each hit hurt less. Light bumps don't count.
 
 - Every hit takes 25 % off (20 % / 15 % with the Boat Engine tiers). The header shows **ENGINE %** all level long, and smoke trails behind a damaged boat.
 - Speed falls with the engine: 100 % health is full speed, 0 % is half speed. Hits stack, and nothing repairs the engine during the level.
@@ -99,20 +99,20 @@ A level opens once the one before it has been won. Every level can be won with t
 | Level | Title | Survivors | Lives | What's new |
 | ---: | --- | ---: | ---: | --- |
 | 1 | First Light | 2 | 1 | A guided first rescue |
-| 2 | Two Signals | 3 | 1 | Tighter air; winning opens the shop |
-| 3 | Crossing Currents | 4 | 2 | Shorter air; the Oxygen Boost and Boat Capacity in the shop |
-| 4 | Rocky Waters | 5 | 2 | The boat no longer waits for you; even shorter air |
-| 5 | Last Light | 6 | 3 | The first whirlpool; six survivors |
-| 6 | The Darkening Sea | 6 | 3 | Night: a shorter beam, flares, two whirlpools |
-| 7 | Distress Signal | 7 | 3 | Survivors across the whole chart |
-| 8 | Race Against the Dark | 7 | 3 | The night deepens as you play; engine damage |
-| 9 | The Breaking Point | 8 | 3 | A wreck: survivors drift in groups |
-| 10 | The Long Night | 7 + ? | 3 | A last signal after the rest are home |
-| 11 | Black Water | 8 | 3 | No moon: darker, stronger whirlpools |
-| 12 | Iron Reef | 8 | 3 | Less air, stronger currents |
-| 13 | Undertow | 8 | 3 | Even stronger whirlpools |
-| 14 | Storm Front | 8 | 3 | The dark comes fast |
-| 15 | One Last Light | 7 + ? | 3 | The finale: the darkest night |
+| 2 | Two Signals | 3 | 1 | Tighter air |
+| 3 | Crossing Currents | 4 | 2 | Shorter air; winning opens the shop |
+| 4 | Rocky Waters | 5 | 2 | The boat no longer waits for you; the Oxygen Boost and Boat Capacity in the shop |
+| 5 | Last Light | 6 | 3 | The first whirlpool |
+| 6 | Spinning Waters | 6 | 3 | A stronger whirlpool and tight air: time for the boost |
+| 7 | The Darkening Sea | 7 | 3 | Night: a shorter beam and red distress flares |
+| 8 | Distress Signal | 7 | 3 | Darker, flares all over the chart, tight air |
+| 9 | The Breaking Point | 8 | 3 | Two whirlpools; survivors drift in groups |
+| 10 | The Long Night | 7 + ? | 3 | Two whirlpools in the dark; a last signal after the rest are home |
+| 11 | Iron Reef | 8 | 3 | Rocks now damage the engine |
+| 12 | Black Water | 8 | 3 | No moon, less air, and the engine still at risk |
+| 13 | Race Against the Dark | 8 | 3 | The night deepens as you play |
+| 14 | Storm Front | 8 | 3 | The dark comes fast; stronger whirlpools, tight air |
+| 15 | One Last Light | 7 + ? | 3 | The finale: everything at once |
 
 A drowned survivor costs one life, including passengers lost in a whirlpool. Losing the last one ends the attempt. **RETRY** starts again with a new layout and keeps your points and upgrades.
 
@@ -141,13 +141,13 @@ A lost level pays nothing, and a replay pays only for stars you didn't have yet.
 
 ![The shop: Boat Capacity, Boat Engine, Lighthouse Power, Oxygen Boost with its oxygen tank, and a locked Rescue Dinghy](docs/screenshots/upgrade-shop.png)
 
-The shop opens after Level 2 is first won. You can visit it from the results screen and the level map, never during a level. Upgrades are optional.
+The shop opens after Level 3 is first won. You can visit it from the results screen and the level map, never during a level. Upgrades are optional.
 
 | Upgrade | Tiers | Effect | Price (Light Points) | Available from |
 | --- | --- | --- | ---: | --- |
-| **Boat Capacity** | 2 | 2 seats, then 3 | 450 / 700 | Level 3 |
+| **Boat Capacity** | 2 | 2 seats, then 3 | 450 / 700 | Level 4 |
 | **Boat Engine** | 2 | +18 %, then +36 % speed; each rock hit costs 5 % less engine per tier | 450 / 650 | Level 5 |
-| **Oxygen Boost** | 3 charges | +15 s of air for everyone in the water, used whenever you like; a new pack once all are spent | 500 | Level 3 |
+| **Oxygen Boost** | 3 charges | +15 s of air for everyone in the water, used whenever you like; a new pack once all are spent | 500 | Level 4 |
 | **Lighthouse Power** | 2 | A longer, wider beam (+110 px per tier) | 350 / 550 | Level 7 |
 | **Rescue Dinghy** | Permanent | A one-seat dinghy (70 px/s) that sets out on its own for the survivor with the least air within 480 px of the harbor (or a lit one you click) | 900 | Level 9 |
 
@@ -202,7 +202,7 @@ Replace `runtime_suite` with any suite name below. Each suite prints `passed/tot
 | `tutorial`, `intro` | The mission briefing, countdown and boat arrival |
 | `hud` | Header, hearts, Level 1 guidance, messages and overlap rules |
 | `progression` | Level map, stars, Light Points, the shop and every upgrade tier |
-| `expansion` | Levels 6–10: night, flares, wrecks and the finale |
+| `expansion` | Levels 6–15: night, flares, wrecks and the finale |
 | `shop_tour` | Shop announcement and first-visit tour, with real clicks |
 | `hazard` | Whirlpool pull and escape, the return to the pier, drowned passengers and lives |
 | `engine_damage` | Rock hits, the 75 % slowdown, repair and resets |

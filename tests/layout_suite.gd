@@ -47,7 +47,7 @@ func _run() -> void:
 # --- 0. Parameters -------------------------------------------------------------------------------
 
 func _check_level_parameters() -> void:
-	var whirlpools := [0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+	var whirlpools := [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2]
 	for index in range(manager.levels.size()):
 		var level := manager.levels[index]
 		_expect(level.rock_count == 8, "Level %d keeps its eight rocks" % level.level_number)

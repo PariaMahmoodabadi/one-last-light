@@ -9,7 +9,7 @@ extends SceneTree
 ## The boat is steered with the real movement actions; fixtures are marked "(fixture)".
 
 const KEYS := ["move_left", "move_right", "move_up", "move_down"]
-const COUNTS := [0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+const COUNTS := [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2]
 const LAYOUT_SEEDS := 30
 
 var checks: int = 0

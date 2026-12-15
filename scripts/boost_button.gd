@@ -31,7 +31,7 @@ var usable: bool = true
 var armed: bool = true
 ## Charges left in the pack, shown while not armed.
 var charges: int = 0
-const ADD_TIP := "Oxygen Boost: click + to add it to this level"
+const ADD_TIP := "Oxygen Boost: one click gives everyone +15 s"
 var _shake: float = 0.0
 var _hint: float = 0.0
 var _time: float = 0.0
@@ -179,7 +179,7 @@ func _draw() -> void:
 		draw_style_box(bubble, box)
 		draw_colored_polygon(_hint_tail(box), Color(HudIcons.GOLD, alpha))
 		draw_string(ThemeDB.fallback_font, box.position + Vector2(0, 24), _hint_title, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 14, Color(HudIcons.GOLD, alpha))
-		var action := "Click to give everyone +15 s" if armed else "Click + then use your Oxygen Boost"
+		var action := "Click to give everyone +15 s"
 		draw_string(ThemeDB.fallback_font, box.position + Vector2(0, 44), action, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13, Color(HudIcons.TEXT, alpha))
 
 

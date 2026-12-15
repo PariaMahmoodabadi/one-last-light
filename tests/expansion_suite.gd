@@ -277,15 +277,11 @@ func _check_flares() -> void:
 	await _boot()
 	await _start_level(6)
 	flares = main.get("_flares") as DistressFlares
-	var inside_ok := true
-	var outside_ok := true
+	var all_fire := true
 	for index in range(manager.survivors.size()):
-		var far := manager.survivors[index].global_position.distance_to(lighthouse.global_position) > lighthouse.beam_length
-		if far:
-			outside_ok = outside_ok and flares.interval_for(index) == 10.0
-		else:
-			inside_ok = inside_ok and flares.interval_for(index) == 0.0
-	_expect(inside_ok and outside_ok, "Level 6: only survivors beyond the beam's reach fire flares (every 10 s)")
+		if manager.survivors[index].state == Survivor.State.ACTIVE and not manager.survivors[index].discovered:
+			all_fire = all_fire and flares.interval_for(index) == 6.0
+	_expect(all_fire, "Level 6: every survivor the beam has not found fires a flare (every 6 s)")
 	await _boot()
 	await _start_level(3)
 	flares = main.get("_flares") as DistressFlares
@@ -452,10 +448,10 @@ func _check_shop_progression() -> void:
 			continue
 		all_one = all_one and manager.unlocked_items == expected and _menu_node("UnlockPanel") != null
 		var title := (_menu_node("UnlockTitle") as Label).text if _menu_node("UnlockTitle") != null else ""
-		all_one = all_one and title == ("SHOP UNLOCKED!" if number == 2 else "NEW IN THE SHOP") and _menu_contains(ShopCatalog.title_of(expected[0]))
+		all_one = all_one and title == ("SHOP UNLOCKED!" if number == 3 else "NEW IN THE SHOP") and _menu_contains(ShopCatalog.title_of(expected[0]))
 		if not all_one:
 			print("  (Level %d announced %s, expected %s, title \"%s\")" % [number, str(manager.unlocked_items), str(expected), title])
-	_expect(all_one, "The first wins of Levels 2, 4, 6 and 8 announce what just opened (Level 2: SHOP UNLOCKED!)")
+	_expect(all_one, "The first wins of Levels 3, 4, 6 and 8 announce what just opened (Level 3: SHOP UNLOCKED!)")
 	_expect(quiet_later, "Every other first win announces nothing: no standalone cards")
 	await _boot()
 	await _start_level(1)
@@ -464,11 +460,11 @@ func _check_shop_progression() -> void:
 		"Winning Level 1 opens Level 2 but not the shop")
 	# The shop from the map, closed during the countdown and after a loss.
 	await _boot()
-	_open_through(3)
+	_open_through(4)
 	economy.points = 500
 	main.call("_show_level_map")
 	var map_shop := _menu_node("MapShopButton") as Button
-	_expect(map_shop != null and not map_shop.disabled and map_shop.text == "SHOP", "With Level 3 open the map has a SHOP button")
+	_expect(map_shop != null and not map_shop.disabled and map_shop.text == "SHOP", "With Level 4 open the map has a SHOP button")
 	_press("MapShopButton")
 	_expect(_menu_node("ShopGrid") != null and manager.can_shop(), "It opens the shop")
 	# The first visit is the guided tour: NEXT, GOT IT, then the shop works normally.

@@ -586,9 +586,9 @@ func _check_results_screens() -> void:
 			"%s: SHOP, LEVELS and CONTINUE TO LEVEL %d" % [label, number + 1])
 		var announced := manager.shop_just_opened or not manager.unlocked_items.is_empty()
 		var panel_ok := (_menu_node("UnlockPanel") != null) == announced
-		if number == 2:
+		if number == 3:
 			panel_ok = panel_ok and announced and (_menu_node("UnlockTitle") as Label).text == "SHOP UNLOCKED!"
-		_expect(panel_ok, "%s: the unlock panel shows exactly when something was unlocked%s" % [label, " (SHOP UNLOCKED!)" if number == 2 else ""])
+		_expect(panel_ok, "%s: the unlock panel shows exactly when something was unlocked%s" % [label, " (SHOP UNLOCKED!)" if number == 3 else ""])
 		var found: Array[String] = []
 		for fragment in REMOVED_RESULT_TEXT:
 			if _menu_contains(fragment):

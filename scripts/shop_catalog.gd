@@ -15,14 +15,14 @@ extends RefCounted
 enum Kind { CAPACITY, SPEED, LIGHT, DINGHY, BOOST }
 enum Type { TIERED, CONSUMABLE, PERMANENT }
 
-const SHOP_UNLOCK_LEVEL := 3
+const SHOP_UNLOCK_LEVEL := 4
 
 ## In the order the shop shows them: Boat Capacity, Boat Engine and Lighthouse Power on top,
 ## Oxygen Boost and Rescue Dinghy below. "tiers": one price per tier, cheapest first.
 ## "current"/"next": the card's effect lines for each level owned (index = level).
 const UPGRADES := [
 	{"id": "capacity", "kind": Kind.CAPACITY, "type": Type.TIERED, "title": "Boat Capacity",
-		"detail": "Carry more survivors on every trip.", "unlock_level": 3,
+		"detail": "Carry more survivors on every trip.", "unlock_level": 4,
 		"tiers": [450, 700], "tier_names": ["Extra Seat", "Third Seat"],
 		"current": ["1 survivor", "2 survivors", "3 survivors"],
 		"next": ["Carry 2 survivors", "Carry 3 survivors"]},
@@ -37,7 +37,7 @@ const UPGRADES := [
 		"current": ["standard beam", "brighter beam", "lens beam"],
 		"next": ["Brighter, wider beam", "Lens: cuts the darkest night"]},
 	{"id": "boost", "kind": Kind.BOOST, "type": Type.CONSUMABLE, "title": "Oxygen Boost",
-		"detail": "3 charges: +15 s of oxygen each, use them when you like", "unlock_level": 3,
+		"detail": "3 charges: +15 s of oxygen each, use them when you like", "unlock_level": 4,
 		"tiers": [500], "tier_names": ["Oxygen Boost"]},
 	{"id": "dinghy", "kind": Kind.DINGHY, "type": Type.PERMANENT, "title": "Rescue Dinghy",
 		"detail": "Fetches survivors near the harbor on its own.", "unlock_level": 9,
@@ -115,7 +115,7 @@ static func effect_lines(id: String, level: int) -> Array[String]:
 	return lines
 
 
-## Upgrades that first appear in the shop when Level `level_number` is unlocked (Levels 3-7 only:
+## Upgrades that first appear in the shop when Level `level_number` is unlocked (Levels 4-9 only:
 ## Levels 8-10 add no new upgrade).
 static func unlocking_at(level_number: int) -> Array[String]:
 	var list: Array[String] = []

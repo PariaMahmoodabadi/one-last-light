@@ -117,7 +117,9 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var outer := outer_radius()
+	# The whole picture ends at the dashed catch ring: whatever the player sees of the whirlpool
+	# catches the boat, and the water outside it is calm.
+	var outer := catch_radius()
 	var eye := eye_radius()
 	# Darker water towards the eye, so the pull area reads even where the streaks are thin.
 	draw_circle(Vector2.ZERO, outer, Color(0.02, 0.07, 0.10, 0.16))

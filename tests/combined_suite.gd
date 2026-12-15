@@ -66,8 +66,8 @@ func _run() -> void:
 
 func _check_boost_rules_unchanged() -> void:
 	var entry := ShopCatalog.upgrade("boost")
-	_expect(int(entry["unlock_level"]) == 3 and entry["tiers"] == [500] and is_equal_approx(RescueGameManager.BOOST_SECONDS, 15.0) and RescueEconomy.BOOST_CHARGES == 3,
-		"The Oxygen Boost: unlocks at Level 3, 500 LP for three charges, +15 s, used when the player likes")
+	_expect(int(entry["unlock_level"]) == 4 and entry["tiers"] == [500] and is_equal_approx(RescueGameManager.BOOST_SECONDS, 15.0) and RescueEconomy.BOOST_CHARGES == 3,
+		"The Oxygen Boost: unlocks at Level 4, 500 LP for three charges, +15 s, used when the player likes")
 
 
 func _check_oxygen_curve() -> void:

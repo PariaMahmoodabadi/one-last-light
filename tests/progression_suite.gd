@@ -355,18 +355,22 @@ func _check_shop() -> void:
 	manager.economy.points = 0
 	_deliver_everyone()
 	_expect(not manager.can_shop() and (_menu_node("ShopButton") as Button).disabled and _menu_node("UnlockPanel") == null,
-		"After Level 1 the shop is still closed (Levels 1 and 2 teach the basics)")
+		"After Level 1 the shop is still closed (Levels 1-3 teach the basics)")
 	main.call("_show_shop")
 	_expect(_menu_node("ShopGrid") == null, "A closed shop cannot be opened")
-	# The first win of Level 2 opens the shop, with an announcement on the results screen.
 	_press("ContinueButton")
 	await _start()
 	_deliver_everyone()
-	_expect(manager.shop_just_opened and manager.unlocked_items == ["capacity", "boost"] and manager.can_shop(), "Winning Level 2 opens the shop and unlocks Boat Capacity and the Oxygen Boost")
+	_expect(not manager.can_shop() and _menu_node("UnlockPanel") == null, "After Level 2 the shop is still closed (nothing is affordable yet)")
+	# The first win of Level 3 opens the shop, with an announcement on the results screen.
+	_press("ContinueButton")
+	await _start()
+	_deliver_everyone()
+	_expect(manager.shop_just_opened and manager.unlocked_items == ["capacity", "boost"] and manager.can_shop(), "Winning Level 3 opens the shop and unlocks Boat Capacity and the Oxygen Boost")
 	_expect(_menu_node("UnlockPanel") != null and (_menu_node("UnlockTitle") as Label).text == "SHOP UNLOCKED!" and _menu_contains("Boat Capacity available — 450 LP"),
 		"The results screen announces SHOP UNLOCKED! and names Boat Capacity")
 	_expect(not (_menu_node("ShopButton") as Button).disabled and (_menu_node("ShopButton") as Button).has_focus(), "The SHOP button is open and focused")
-	_expect(manager.points == 400 and manager.shop_status("capacity") == "points", "Two perfect levels (400 points) are still 50 short of Boat Capacity (450)")
+	_expect(manager.points == 600 and manager.shop_status("capacity") == "", "Three perfect levels (600 points) buy the first seat (450)")
 	economy.points = 450 # (fixture) enough for the first seat
 	_press("ShopButton")
 	_expect(_menu_node("ShopGrid") != null and _shop_cards().size() == 5, "The shop shows exactly five cards")
@@ -382,22 +386,22 @@ func _check_shop() -> void:
 	_press("ShopTourSkip")
 	_press("ShopBack")
 	_expect(_menu_node("ContinueButton") != null, "BACK returns to the results screen")
-	# A second win of Level 2 announces nothing again.
+	# A second win of Level 3 announces nothing again.
 	main.call("_begin_level_intro")
 	await _start()
 	_deliver_everyone()
-	_expect(not manager.shop_just_opened and manager.unlocked_items.is_empty() and _menu_node("UnlockPanel") == null, "Replaying Level 2 does not announce the shop again")
+	_expect(not manager.shop_just_opened and manager.unlocked_items.is_empty() and _menu_node("UnlockPanel") == null, "Replaying Level 3 does not announce the shop again")
 	# Boat Capacity lights up only once the points are there.
 	await _win_level(3)
 	manager.economy.points = 400
 	main.call("_show_shop")
-	_expect(manager.shop_status("capacity") == "points" and _card_state("capacity") == "grey" and _card_text("capacity", "Status") == "Need 50 more points",
-		"With 400 points Boat Capacity (450) is grey and says how many points are missing")
+	_expect(manager.shop_status("capacity") == "points" and _card_state("capacity") == "grey" and _card_text("capacity", "Status").ends_with("Need 50 more points"),
+		"With 400 points Boat Capacity (450) is grey and says how many points are missing (%s, %s, %s)" % [manager.shop_status("capacity"), _card_state("capacity"), _card_text("capacity", "Status")])
 	manager.economy.points = 1000
 	main.call("_refresh_shop_ui")
 	_expect(_card_state("capacity") == "active" and not (_menu_node("BuyButton_capacity") as Button).disabled, "With enough points it turns colourful and active")
 	_expect(_card_state("engine") == "grey" and manager.shop_status("engine") == "level", "After Level 3 Boat Engine (Level 5) is still locked")
-	_expect(_card_state("boost") == "active" and manager.shop_status("boost") == "", "The Oxygen Boost is buyable from Level 3")
+	_expect(_card_state("boost") == "active" and manager.shop_status("boost") == "", "The Oxygen Boost is buyable once Level 3 is won")
 	_press("BuyButton_capacity")
 	_press("BuyButton_capacity") # The rest of a double click must not buy the next tier too.
 	_expect(economy.level_of("capacity") == 1 and economy.points == 550 and economy.purchases.size() == 1 and boat.capacity == 2,
@@ -405,7 +409,7 @@ func _check_shop() -> void:
 	_expect(_card_state("capacity") == "grey" and (_menu_node("BuyButton_capacity") as Button).text == "UPGRADE  ·  700 POINTS" and _card_text("capacity", "Status") == "Need 150 more points",
 		"The card moves on to tier 2 at once: 700 points, 150 more needed")
 	_expect(economy.unshown == ["capacity"], "The new seat is waiting to be shown at the next level start")
-	_expect(economy.status("capacity", 4) == "points" and economy.status("capacity", 3) == "points", "Tier 2 waits only for points: no later level gates it")
+	_expect(economy.status("capacity", 5) == "points" and economy.status("capacity", 4) == "points", "Tier 2 waits only for points: no later level gates it")
 	_expect(economy.status("dinghy", 8) == "level" and economy.status("dinghy", 9) != "level", "The Rescue Dinghy unlocks at Level 9")
 	# After buying, items that are now too expensive go grey again.
 	await _win_level(4)
@@ -430,9 +434,9 @@ func _check_boost() -> void:
 	_press("ContinueButton")
 	_expect(_menu_node("BoostQuestion") == null and main.get("_intro_active") == true, "Level 5 starts straight away: no question before a level")
 	_expect(not _boost_button_shown(), "Without a boost there is no boost button")
-	# Bought after Level 2, the first time the shop opens: three charges.
+	# Bought after Level 3, the first time the shop opens: three charges.
 	await _boot()
-	await _win_level(2)
+	await _win_level(3)
 	economy.points = 500
 	_expect(manager.shop_status("boost") == "" and manager.buy("boost") and economy.boost_charges == 3 and economy.has_boost, "The Oxygen Boost can be bought once the shop opens: three charges")
 	_expect(economy.unshown.is_empty(), "The boost is not an upgrade moment")
@@ -442,7 +446,7 @@ func _check_boost() -> void:
 	main.call("_advance_intro", DT)
 	var button := main.get("_boost_button") as BoostButton
 	_expect(main.get("_intro_active") == true and _boost_button_shown() and not button.armed and button.charges == 3,
-		"At the start of Level 3 the boost button shows 3 LEFT and a +")
+		"At the start of Level 4 the boost button shows 3 LEFT and a +")
 	_click_boost_button()
 	_expect(manager.boost_armed and economy.boost_charges == 2 and button.armed, "Clicking + during the countdown adds one charge to this level (2 left)")
 	_click_boost_button()
@@ -467,8 +471,10 @@ func _check_boost() -> void:
 	main.call("_advance_boost_button", DT)
 	_expect((main.get("_banner_label") as Label).text.begins_with("+15 s OXYGEN"), "A banner confirms it")
 	_expect(button.visible and not button.armed and button.charges == 2, "The button shows 2 LEFT with a + again")
+	before = _oxygen()
 	_click_boost_button()
-	_expect(manager.boost_armed and economy.boost_charges == 1, "A second charge can be added in the same level if needed")
+	_expect(not manager.boost_armed and economy.boost_charges == 1 and is_equal_approx(manager.survivors[0].oxygen_remaining, before[0] + 15.0),
+		"With someone in the water one click uses a second charge at once (+15 s, 1 left)")
 
 
 ## Buys the boost after Level 4 (with exactly its price) and leaves the LEVEL COMPLETE screen open.
@@ -783,7 +789,7 @@ func _check_full_campaign_and_restart() -> void:
 func _check_catalog() -> void:
 	_expect(ShopCatalog.ids() == ["capacity", "engine", "light", "boost", "dinghy"], "The shop sells exactly five upgrades, in card order")
 	var prices := {"capacity": [450, 700], "engine": [450, 650], "light": [350, 550], "boost": [500], "dinghy": [900]}
-	var unlocks := {"capacity": 3, "engine": 5, "boost": 3, "light": 7, "dinghy": 9}
+	var unlocks := {"capacity": 4, "engine": 5, "boost": 4, "light": 7, "dinghy": 9}
 	for id in prices:
 		var tiers: Array = prices[id]
 		var same := ShopCatalog.max_level(id) == tiers.size() and ShopCatalog.tier_price(id, tiers.size() + 1) == 0 and ShopCatalog.tier_price(id, 0) == 0
@@ -795,10 +801,10 @@ func _check_catalog() -> void:
 	_expect(ShopCatalog.total_cost() == 4550, "Everything together costs 4550 Light Points")
 	_expect(ShopCatalog.is_tiered("capacity") and ShopCatalog.is_tiered("engine") and ShopCatalog.is_tiered("light") and not ShopCatalog.is_tiered("boost") and not ShopCatalog.is_tiered("dinghy"),
 		"Capacity, engine and light have tiers; the boost and the dinghy do not")
-	_expect(ShopCatalog.unlocking_at(3) == ["capacity", "boost"] and ShopCatalog.unlocking_at(4).is_empty() and ShopCatalog.unlocking_at(5) == ["engine"]
+	_expect(ShopCatalog.unlocking_at(3).is_empty() and ShopCatalog.unlocking_at(4) == ["capacity", "boost"] and ShopCatalog.unlocking_at(5) == ["engine"]
 		and ShopCatalog.unlocking_at(6).is_empty() and ShopCatalog.unlocking_at(7) == ["light"] and ShopCatalog.unlocking_at(8).is_empty()
 		and ShopCatalog.unlocking_at(9) == ["dinghy"] and ShopCatalog.unlocking_at(10).is_empty() and ShopCatalog.unlocking_at(15).is_empty(),
-		"Level 3 opens capacity and the boost (air is shorter from there), 5 the engine, 7 the light, 9 the dinghy")
+		"Level 4 opens capacity and the boost (the shop opens after Level 3), 5 the engine, 7 the light, 9 the dinghy")
 	var titles: Array[String] = []
 	for entry in ShopCatalog.UPGRADES:
 		titles.append(entry["title"])
@@ -811,7 +817,7 @@ func _check_catalog() -> void:
 
 ## Boat Capacity from LEVEL 0/2 to MAX LEVEL through the real shop, with every refusal free.
 func _check_capacity_tiers() -> void:
-	await _win_level(2) # The shop opens for Level 3.
+	await _win_level(3) # The shop opens for Level 4.
 	economy.points = 1000
 	_open_shop()
 	_expect(_card_reads("capacity") == "BOAT CAPACITY | LEVEL 0/2 | Current: 1 survivor | Next: Carry 2 survivors | UPGRADE  ·  450 POINTS",
@@ -835,7 +841,7 @@ func _check_capacity_tiers() -> void:
 	economy.points = 950
 	main.call("_refresh_shop_ui")
 	_press("BuyButton_capacity")
-	_expect(economy.level_of("capacity") == 2 and economy.points == 250 and boat.capacity == 3, "Tier 2 costs 700, right before Level 3: three seats (no Level 9 gate)")
+	_expect(economy.level_of("capacity") == 2 and economy.points == 250 and boat.capacity == 3, "Tier 2 costs 700, right before Level 4: three seats (no Level 9 gate)")
 	_expect(_card_reads("capacity") == "BOAT CAPACITY | LEVEL 2/2 | Current: 3 survivors | Fully upgraded | MAX LEVEL" and _card_button("capacity").disabled,
 		"Level 2: %s" % _card_reads("capacity"))
 	_expect(_card_state("capacity") == "owned" and _card_text("capacity", "Status") == "Maximum level reached" and pips.filled == 2 and pips.complete, "MAX LEVEL: teal, both bars full")
@@ -857,7 +863,7 @@ func _check_capacity_tiers() -> void:
 	_press("ShopBack")
 	_press("ContinueButton")
 	await _start()
-	_expect(manager.level_number == 3 and boat.capacity == 3 and (main.get("_seats") as SeatDisplay).capacity == 3, "Level 3 starts with three seats on the boat and in the HUD")
+	_expect(manager.level_number == 4 and boat.capacity == 3 and (main.get("_seats") as SeatDisplay).capacity == 3, "Level 4 starts with three seats on the boat and in the HUD")
 
 
 ## Boat Engine and Lighthouse Power: each tier through the shop, effects never stacked twice.
@@ -1056,7 +1062,7 @@ func _check_shop_layout() -> void:
 func _check_boarding_at_every_capacity() -> void:
 	for seats in range(1, 4):
 		await _boot()
-		await _win_level(2)
+		await _win_level(3)
 		economy.points = 1150
 		_open_shop()
 		for tier in range(seats - 1):
@@ -1065,7 +1071,7 @@ func _check_boarding_at_every_capacity() -> void:
 		_expect(economy.level_of("capacity") == seats - 1 and boat.capacity == seats, "(setup) %d seat(s) bought through the shop" % seats)
 		_press("ShopBack")
 		_press("ContinueButton")
-		await _start() # Level 3: four survivors.
+		await _start() # Level 4.
 		var display := main.get("_seats") as SeatDisplay
 		var people := manager.survivors
 		for index in range(seats):
@@ -1085,7 +1091,7 @@ func _check_boarding_at_every_capacity() -> void:
 		main.call("_refresh_hud")
 		_expect(boat.passengers.is_empty() and manager.delivered_count == seats and display.passengers == 0, "%d seat(s): the harbor takes all %d at once" % [seats, seats])
 		_deliver_everyone()
-		_expect(manager.result == RescueGameManager.Result.VICTORY, "%d seat(s): Level 3 is won" % seats)
+		_expect(manager.result == RescueGameManager.Result.VICTORY, "%d seat(s): Level 4 is won" % seats)
 	# The Level 1 tutorial with a three-seat boat (replayed from the map after buying both tiers).
 	main.call("_show_level_map")
 	_press("PlayButton_1")

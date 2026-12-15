@@ -56,7 +56,7 @@ func _run() -> void:
 func _check_level_settings() -> void:
 	for index in range(manager.levels.size()):
 		var level := manager.levels[index]
-		_expect(level.engine_damage == (index >= 7), "Level %d: engine damage %s" % [level.level_number, "on" if index >= 7 else "off"])
+		_expect(level.engine_damage == (index >= 10), "Level %d: engine damage %s" % [level.level_number, "on" if index >= 10 else "off"])
 		_expect(is_equal_approx(level.engine_damage_speed, 0.5), "Level %d: a wrecked engine (0%%) still gives half the upgraded speed" % level.level_number)
 	_expect(is_equal_approx(RescueGameManager.ENGINE_HIT_DAMAGE, 0.25) and is_equal_approx(RescueGameManager.ENGINE_HIT_UPGRADE_SAVING, 0.05),
 		"Each hit costs 25%% of the engine, 5%% less per Boat Engine tier")
@@ -65,7 +65,7 @@ func _check_level_settings() -> void:
 
 
 func _check_early_levels() -> void:
-	for number in range(1, 8):
+	for number in range(1, 11):
 		await _start(number, 300 + number, 2)
 		var before := boat.effective_speed()
 		var hit := await _ram_rock()
@@ -82,7 +82,7 @@ func _share(health: float) -> float:
 # --- 2. Damage and speed -----------------------------------------------------------------------
 
 func _check_damage_and_speed() -> void:
-	for config in [[8, 0], [9, 1], [10, 2], [8, 2]]:
+	for config in [[11, 0], [12, 1], [13, 2], [11, 2]]:
 		var number: int = config[0]
 		var engine: int = config[1]
 		await _start(number, 400 + number * 10 + engine, engine)
@@ -121,7 +121,7 @@ func _check_damage_and_speed() -> void:
 # --- 3. Soft touches and the cooldown ------------------------------------------------------------
 
 func _check_soft_touch_and_cooldown() -> void:
-	await _start(8, 801, 0)
+	await _start(11, 801, 0)
 	var setup := _ram_setup()
 	var rock: NavigationRock = setup[0]
 	var direction: Vector2 = setup[1]
@@ -153,7 +153,7 @@ func _check_soft_touch_and_cooldown() -> void:
 # --- 4. Not rocks --------------------------------------------------------------------------------
 
 func _check_other_colliders() -> void:
-	await _start(9, 901, 2)
+	await _start(12, 901, 2)
 	# The chart's north edge, at full speed.
 	var x := _open_column()
 	boat.global_position = Vector2(x, SurvivorLayout.SEA.position.y + 12.0 + RUN_UP) # (fixture)
@@ -187,7 +187,7 @@ func _check_other_colliders() -> void:
 # --- 5. No repair during the attempt ------------------------------------------------------------
 
 func _check_recovery_rules() -> void:
-	await _start(8, 811, 0)
+	await _start(11, 811, 0)
 	boat.capacity = 1 # The starting boat: one seat.
 	await _ram_rock()
 	_expect(boat.engine_damaged and is_equal_approx(boat.engine_health, 0.75), "These checks start with the engine at 75%")
@@ -245,30 +245,30 @@ func _check_recovery_rules() -> void:
 
 func _check_completion_safe_repair() -> void:
 	# A damaged engine never blocks the win: with nobody left the drop-off still ends the level.
-	for number in [8, 10]:
+	for number in [11, 15]:
 		await _start(number, 820 + number, 0)
 		boat.capacity = 10 # (fixture) room for everyone
 		var everyone: Array = manager.survivors.filter(func(p: Survivor) -> bool: return p.state == Survivor.State.ACTIVE)
 		for person: Survivor in everyone:
 			await _pick_up(person)
-		if number == 10:
+		if number == 15:
 			# Once the others are aboard the last signal goes up: someone is in the water again.
 			await _until(func() -> bool: return manager.active_count() == 1, 3.0)
 			var flare := _survivor_in_water()
-			_expect(flare != null and manager.level.survivors[manager.survivors.find(flare)].last_signal, "Level 10: the last signal went up once everyone else was aboard")
+			_expect(flare != null and manager.level.survivors[manager.survivors.find(flare)].last_signal, "Level 15: the last signal went up once everyone else was aboard")
 			await _ram_rock()
 			boat.global_position = manager.harbor.global_position # (fixture)
 			await physics_frame
 			manager.try_interact()
-			_expect(boat.engine_damaged, "Level 10: the drop-off does not repair the engine")
+			_expect(boat.engine_damaged, "Level 15: the drop-off does not repair the engine")
 			var fitted := SurvivorLayout.fit_signal_air(flare.base_oxygen, manager.harbor.global_position, flare.global_position, manager.harbor.global_position, boat.base_speed * 0.75, manager.level.search_seconds)
-			_expect(flare.oxygen_duration >= manager.scaled_air(fitted) - 5.0, "Level 10: the last signal's air allows for a damaged engine (%.0f s)" % flare.oxygen_duration)
+			_expect(flare.oxygen_duration >= manager.scaled_air(fitted) - 5.0, "Level 15: the last signal's air allows for a damaged engine (%.0f s)" % flare.oxygen_duration)
 			await _pick_up(flare)
-			_expect(boat.engine_damaged and flare.state == Survivor.State.ON_BOAT, "Level 10: picking up the last signal does not repair it either")
+			_expect(boat.engine_damaged and flare.state == Survivor.State.ON_BOAT, "Level 15: picking up the last signal does not repair it either")
 			boat.global_position = manager.harbor.global_position # (fixture)
 			await physics_frame
 			manager.try_interact()
-			_expect(manager.result == RescueGameManager.Result.VICTORY, "Level 10: and the level is won")
+			_expect(manager.result == RescueGameManager.Result.VICTORY, "Level 15: and the level is won")
 			continue
 		await _ram_rock()
 		_expect(boat.engine_damaged and manager.active_count() == 0, "Level %d: damaged with everyone aboard" % number)
@@ -282,7 +282,7 @@ func _check_completion_safe_repair() -> void:
 # --- 6. Resets and pause ---------------------------------------------------------------------------
 
 func _check_resets_and_pause() -> void:
-	await _start(9, 931, 1)
+	await _start(12, 931, 1)
 	await _ram_rock()
 	main.call("_toggle_pause")
 	await _frames(3)

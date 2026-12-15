@@ -1,6 +1,6 @@
 extends SceneTree
 ## godot --headless --path . --fixed-fps 60 --script res://tests/shop_tour_suite.gd
-## The SHOP UNLOCKED! announcement after the first win of Level 2 and the shop's guided first visit:
+## The SHOP UNLOCKED! announcement after the first win of Level 3 and the shop's guided first visit:
 ## its three steps, real mouse clicks (pushed through the viewport, so the overlay must block them),
 ## the keyboard, SKIP and Esc, buying, leaving, reopening, the map, replays and a campaign restart.
 ## Main's _process is off; the spotlight and the tweens run on real frames.
@@ -50,7 +50,7 @@ func _run() -> void:
 func _check_unlock_panel() -> void:
 	await _win_level_two()
 	var panel := _menu_node("UnlockPanel") as Control
-	_expect(panel != null and _text("UnlockTitle") == "SHOP UNLOCKED!", "Winning Level 2 shows SHOP UNLOCKED!")
+	_expect(panel != null and _text("UnlockTitle") == "SHOP UNLOCKED!", "Winning Level 3 shows SHOP UNLOCKED!")
 	_expect(_text("UnlockText") == "Upgrade your boat with Light Points!" and _text("UnlockOffer") == "Boat Capacity available — 450 LP",
 		"Two short lines: what the shop is for, and Boat Capacity for 450 LP")
 	var labels := panel.find_children("*", "Label", true, false) if panel != null else []
@@ -59,8 +59,8 @@ func _check_unlock_panel() -> void:
 		longest = maxi(longest, label.text.length())
 	_expect(labels.size() == 3 and longest <= 40, "No paragraph: three labels, the longest %d characters" % longest)
 	_expect(not _menu_contains("Spend your Light Points") and not _menu_contains("Carry 2 survivors per trip"), "The old explanatory sentences are gone")
-	_expect(_menu_node("ShopButton") != null and _menu_node("LevelsButton") != null and (_menu_node("ContinueButton") as Button).text == "CONTINUE TO LEVEL 3",
-		"SHOP, LEVELS and CONTINUE TO LEVEL 3 are still there")
+	_expect(_menu_node("ShopButton") != null and _menu_node("LevelsButton") != null and (_menu_node("ContinueButton") as Button).text == "CONTINUE TO LEVEL 4",
+		"SHOP, LEVELS and CONTINUE TO LEVEL 4 are still there")
 	_expect(not (_menu_node("ShopButton") as Button).disabled and (_menu_node("ShopButton") as Button).has_focus(), "SHOP is open and focused")
 	_expect(panel.modulate.a < 0.05, "The panel starts invisible (entrance animation)")
 	await _frames(12)
@@ -222,12 +222,12 @@ func _check_leave_without_buying() -> void:
 	_expect(_tour() == 0, "and the tour is not shown again")
 	_press("ShopBack")
 	_press("ContinueButton")
-	_expect(manager.level_number == 3, "Level 3 can be played without the upgrade")
+	_expect(manager.level_number == 4, "Level 4 can be played without the upgrade")
 	sections_done += 1
 
 
 func _check_from_map_and_short_on_points() -> void:
-	_open_through(3)
+	_open_through(4)
 	economy.points = 100
 	main.call("_show_level_map")
 	_press("MapShopButton")
@@ -250,11 +250,11 @@ func _check_replay_and_restart() -> void:
 	await _frames(3)
 	_press("ShopTourSkip")
 	_press("ShopBack")
-	# Replaying Level 2 and winning again: no announcement, no tour.
+	# Replaying Level 3 and winning again: no announcement, no tour.
 	main.call("_begin_level_intro")
 	await _play_current()
 	_deliver_everyone()
-	_expect(_menu_node("UnlockPanel") == null, "A replay of Level 2 does not announce the shop again")
+	_expect(_menu_node("UnlockPanel") == null, "A replay of Level 3 does not announce the shop again")
 	_press("ShopButton")
 	await _frames(3)
 	_expect(_tour() == 0, "nor show the tour")
@@ -293,12 +293,12 @@ func _open_through(number: int) -> void:
 			economy.best_stars[earlier] = 3
 
 
-## Level 1 already won (fixture: 250 points banked); Level 2 won perfectly: 450 points, SHOP UNLOCKED!
+## Levels 1-2 already won (fixture: 250 points banked); Level 3 won: SHOP UNLOCKED!
 ## A perfect start earns 400, 50 short of the first seat; the fixture lets the tour end in a purchase.
 func _win_level_two() -> void:
-	_open_through(2)
+	_open_through(3)
 	economy.points = maxi(economy.points, 250)
-	manager.load_level(1)
+	manager.load_level(2)
 	main.call("_begin_level_intro")
 	await _play_current()
 	_deliver_everyone()

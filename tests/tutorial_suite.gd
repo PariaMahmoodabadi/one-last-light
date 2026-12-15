@@ -177,7 +177,7 @@ func _check_pause_results_upgrade_and_replay() -> void:
 		"Delivering both Level 1 survivors quickly wins the level with 3 stars and 200 Light Points")
 	_expect(_menu_contains("LEVEL 1 COMPLETE") and _menu_contains("+200 Light Points"), "The results screen shows LEVEL 1 COMPLETE with the points earned")
 	var shop := _node("ShopButton") as Button
-	_expect(shop != null and shop.disabled and shop.text.contains("OPENS AFTER LEVEL 2"), "After Level 1 the SHOP is shown but stays closed until Level 2 is won")
+	_expect(shop != null and shop.disabled and shop.text.contains("OPENS AFTER LEVEL 3"), "After Level 1 the SHOP is shown but stays closed until Level 3 is won")
 	shop.pressed.emit()
 	_expect(_node("ShopGrid") == null and _node("BuyButton_capacity") == null and not manager.can_shop(), "Pressing the closed SHOP opens nothing")
 	_expect(manager.economy.capacity == 1 and manager.points == 200, "Nothing was bought; the points are kept")

@@ -645,8 +645,8 @@ func _show_level_map() -> void:
 	summary.name = "MapSummary"
 	summary.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(summary)
-	# The shop is reachable from the map once it has opened (after the first win of Level 2).
-	var shop := _button("SHOP" if manager.shop_unlocked() else "SHOP  ·  OPENS AFTER LEVEL 2", _show_shop.bind(true))
+	# The shop is reachable from the map once it has opened (after the first win of Level 3).
+	var shop := _button("SHOP" if manager.shop_unlocked() else "SHOP  ·  OPENS AFTER LEVEL 3", _show_shop.bind(true))
 	shop.name = "MapShopButton"
 	shop.custom_minimum_size = Vector2(116 if manager.shop_unlocked() else 250, 26)
 	shop.add_theme_font_size_override("font_size", 13)
@@ -824,8 +824,8 @@ func _show_level_complete() -> void:
 	buttons.add_theme_constant_override("separation", 11)
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	_menu_box.add_child(buttons)
-	# Levels 1 and 2 teach the basics: the shop is shown, but opens with the first win of Level 2.
-	var shop := _button("SHOP" if manager.shop_unlocked() else "SHOP  ·  OPENS AFTER LEVEL 2", _show_shop)
+	# Levels 1-3 teach the basics: the shop is shown, but opens with the first win of Level 3.
+	var shop := _button("SHOP" if manager.shop_unlocked() else "SHOP  ·  OPENS AFTER LEVEL 3", _show_shop)
 	shop.name = "ShopButton"
 	shop.disabled = not manager.can_shop()
 	if manager.shop_just_opened:
@@ -852,7 +852,7 @@ func _previous_best_stars() -> int:
 	return manager.level_previous_best
 
 
-## "SHOP UNLOCKED!" after the first win of Level 2, "NEW IN THE SHOP" after every later first win
+## "SHOP UNLOCKED!" after the first win of Level 3, "NEW IN THE SHOP" after every later first win
 ## that makes an item buyable. Shown once, on the results screen of that win. The SHOP UNLOCKED!
 ## version is three short lines on purpose: the shop's guided first visit explains the rest.
 func _unlock_panel() -> PanelContainer:
@@ -1076,11 +1076,11 @@ func _on_shop_pressed(id: String) -> void:
 		var title := ShopCatalog.title_of(id)
 		var level := manager.economy.level_of(id)
 		if id == "boost":
-			_shop_feedback.text = "Oxygen Boost bought: 3 charges! Click + on it at the start of a level to add one."
+			_shop_feedback.text = "Oxygen Boost bought: 3 charges!"
 		elif ShopCatalog.is_tiered(id):
-			_shop_feedback.text = "%s is now level %d/%d! You will see it in action at the start of the next level." % [title, level, ShopCatalog.max_level(id)]
+			_shop_feedback.text = "%s is now level %d/%d!" % [title, level, ShopCatalog.max_level(id)]
 		else:
-			_shop_feedback.text = "%s bought! You will see it in action at the start of the next level." % title
+			_shop_feedback.text = "%s bought!" % title
 		_shop_feedback.add_theme_color_override("font_color", TEAL)
 		_end_shop_tour() # Buying is the tour's last lesson.
 		_celebrate_purchase(id)
@@ -2025,11 +2025,15 @@ func _on_boost_pressed() -> void:
 	manager.activate_boost()
 
 
-## The "+": one charge is added to this level (allowed from the countdown on).
+## One click on the boost: with someone in the water a charge is used at once (+15 s for everyone);
+## during the countdown, before anyone is in the water, the charge is only added to the level.
 func _on_boost_add_pressed() -> void:
 	if _paused or _heart_freeze or _showcase_active:
 		return
-	if manager.arm_boost():
+	var now := manager.round_active and manager.active_count() > 0
+	if manager.arm_boost(not now):
+		if now:
+			manager.activate_boost()
 		_sync_boost_button()
 
 
@@ -2124,13 +2128,13 @@ func _new_mechanics() -> Array[String]:
 
 ## Texts of a mechanic moment: [title, explanation].
 const MECHANIC_TEXT := {
-	"air": ["LESS AIR FROM HERE ON", "Survivors now hold their breath for less time. Visit the shop: more seats, a faster engine or the Oxygen Boost help you keep up."],
-	"whirlpool": ["WATCH OUT: WHIRLPOOL!", "Keep outside its dashed ring: cross it and your boat spins in, back to the pier. Anyone aboard drowns, and the engine stays damaged."],
-	"engine": ["ROCKS NOW DAMAGE THE ENGINE", "Each hit on a rock costs 25 % of your engine and makes the boat slower for the rest of the level. Watch ENGINE % at the top."],
-	"boost": ["YOUR OXYGEN BOOST", "Click + on the tank at the bottom left to add a charge, then +15 s to give everyone in the water more air. It blinks at 30 s and 15 s."],
-	"dark": ["NIGHT HAS FALLEN", "In the dark your beam reaches less far. Sweep the sea slowly; the Lighthouse upgrade makes the beam longer."],
-	"flares": ["DISTRESS FLARES", "A red flare rising from the water shows where someone is waiting. Turn your beam there to find them and see their air."],
-	"night": ["THE NIGHT GETS DARKER", "During this level the sky keeps darkening: the beam gets shorter and the sea darker. Rescue the far ones early."],
+	"air": ["LESS AIR FROM HERE ON", "Survivors hold their breath for less time: upgrades help."],
+	"whirlpool": ["WATCH OUT: WHIRLPOOL!", "Touch the dashed ring and you sink back to the pier."],
+	"engine": ["ROCKS DAMAGE THE ENGINE", "Each rock hit costs 25 % engine and slows the boat."],
+	"boost": ["YOUR OXYGEN BOOST", "Click the tank: +15 s of air for everyone in the water."],
+	"dark": ["NIGHT HAS FALLEN", "Your beam reaches less far in the dark."],
+	"flares": ["DISTRESS FLARES", "A red flare shows where someone is waiting."],
+	"night": ["THE NIGHT GETS DARKER", "The beam shrinks as the sky darkens: hurry."],
 }
 
 
@@ -2164,13 +2168,13 @@ func _next_showcase() -> void:
 		ShopCatalog.Kind.LIGHT:
 			if tier >= ShopCatalog.max_level(_showcase_item):
 				_showcase_title.text = "LIGHTHOUSE AT MAX POWER!"
-				_showcase_text.text = "The beam now cuts through the darkest night."
+				_showcase_text.text = "The beam cuts through the darkest night."
 			else:
 				_showcase_title.text = "LIGHTHOUSE POWERED UP!"
-				_showcase_text.text = "The beam now reaches further and covers more sea."
+				_showcase_text.text = "The beam reaches further."
 		ShopCatalog.Kind.DINGHY:
 			_showcase_title.text = "RESCUE DINGHY READY!"
-			_showcase_text.text = "The dinghy fetches whoever is in the orange ring on its own. Click a lit survivor to choose."
+			_showcase_text.text = "It fetches survivors in its orange ring on its own."
 		_:
 			_showcase_title.text = "%s READY!" % String(entry.get("title", "UPGRADE")).to_upper()
 			_showcase_text.text = String(entry.get("detail", ""))
@@ -2194,7 +2198,11 @@ func _advance_showcase(delta: float) -> void:
 				focus = boat.global_position.lerp(_nearest_rock_to(boat.global_position), 0.5)
 				zoom_to = 1.6
 			"flares":
-				focus = manager.survivors[0].global_position if not manager.survivors.is_empty() else focus
+				# Someone the beam has not found yet: that is who fires the flares.
+				for person in manager.survivors:
+					if person.state == Survivor.State.ACTIVE and not person.discovered:
+						focus = person.global_position
+						break
 				zoom_to = 1.5
 			"dark", "night":
 				focus = lighthouse.global_position

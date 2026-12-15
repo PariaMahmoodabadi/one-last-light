@@ -429,7 +429,7 @@ func try_interact() -> void:
 	if boat.try_board(nearest):
 		if late:
 			any_critical = true
-		notification.emit("Survivor %02d aboard. Oxygen secured. %d/%d seats occupied." % [nearest.survivor_id, boat.passengers.size(), boat.capacity], "success")
+		notification.emit("Survivor %02d aboard · %d/%d seats." % [nearest.survivor_id, boat.passengers.size(), boat.capacity], "success")
 		# A rescue no longer repairs the engine: the damage stays for the rest of the attempt.
 		engine_repaired_by_pickup = false
 		survivor_boarded.emit(nearest)
@@ -447,13 +447,13 @@ func _repair_engine(by_rescue: bool) -> void:
 	if by_rescue:
 		notification.emit("ENGINE RESTORED! Rescue successful — full speed recovered.", "success")
 	else:
-		notification.emit("ENGINE RESTORED! Nobody left to rescue — the harbor crew fixed it.", "success")
+		notification.emit("Engine repaired by the harbor crew.", "success")
 	engine_restored.emit(by_rescue)
 
 
 func _on_engine_damage_changed(damaged: bool) -> void:
 	if damaged and round_active:
-		notification.emit("ENGINE HIT! Engine at %d%%: the boat is slower for the rest of this level. Steer clear of rocks; the Boat Engine upgrade softens each hit." % engine_percent(), "danger")
+		notification.emit("ENGINE HIT! Engine at %d%%: the boat is slower." % engine_percent(), "danger")
 		engine_damaged.emit()
 		state_changed.emit()
 
@@ -845,7 +845,10 @@ func _check_last_signal() -> void:
 		if survivor.state == Survivor.State.DORMANT:
 			dormant.append(survivor)
 	for survivor in dormant:
-		var air := SurvivorLayout.fit_signal_air(survivor.base_oxygen, boat.global_position, survivor.global_position, harbor.global_position, _signal_speed(), level.search_seconds)
+		# The authored budget: base_oxygen was already cut by the air scale at the level start, and
+		# scaled_air() below cuts it once, not twice.
+		var authored: float = level.survivors[survivors.find(survivor)].oxygen_seconds
+		var air := SurvivorLayout.fit_signal_air(authored, boat.global_position, survivor.global_position, harbor.global_position, _signal_speed(), level.search_seconds)
 		survivor.awaken(scaled_air(air))
 		last_signal_raised.emit(survivor)
 		notification.emit("A last signal! Someone is still out there · air %s." % survivor.air_text(), "warning")
@@ -916,7 +919,7 @@ func _on_dinghy_delivered(survivor: Survivor) -> void:
 	if not round_active:
 		return
 	delivered_count += 1
-	notification.emit("The dinghy delivered survivor %02d to the harbor." % survivor.survivor_id, "success")
+	notification.emit("The dinghy brought survivor %02d home." % survivor.survivor_id, "success")
 	dinghy_delivered.emit(survivor)
 	state_changed.emit()
 	_check_round_completion()
@@ -928,7 +931,7 @@ func next_level_number() -> int:
 	return highest_unlocked()
 
 
-## The shop opens for good once Level 3 is unlocked (the first win of Level 2).
+## The shop opens for good once Level 4 is unlocked (the first win of Level 3).
 func shop_unlocked() -> bool:
 	return highest_unlocked() >= ShopCatalog.SHOP_UNLOCK_LEVEL
 
@@ -986,11 +989,12 @@ func can_arm_boost() -> bool:
 	return not boost_armed and economy.has_boost and (round_active or countdown_pending)
 
 
-func arm_boost() -> bool:
+func arm_boost(announce: bool = true) -> bool:
 	if not can_arm_boost() or not economy.use_boost():
 		return false
 	boost_armed = true
-	notification.emit("Oxygen Boost added to this level. Click it when someone's air runs low.", "success")
+	if announce:
+		notification.emit("Oxygen Boost added. Click it when air runs low.", "success")
 	state_changed.emit()
 	return true
 
@@ -1185,7 +1189,7 @@ func _on_survivor_lost(survivor: Survivor) -> void:
 	lost_count += 1
 	lost_ids.append(survivor.survivor_id)
 	if whirlpool_drowning:
-		notification.emit("Survivor %02d fell from the boat and drowned in the whirlpool." % survivor.survivor_id, "danger")
+		notification.emit("Survivor %02d drowned in the whirlpool." % survivor.survivor_id, "danger")
 	else:
 		notification.emit("Survivor %02d lost. Their oxygen ran out." % survivor.survivor_id, "danger")
 	state_changed.emit()

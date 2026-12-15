@@ -70,7 +70,12 @@ func clear_segment(start: Vector2, finish: Vector2) -> bool:
 	for circle: Array in _keep_out:
 		var centre: Vector2 = circle[0]
 		var reach: float = float(circle[1]) + _radius + _margin
-		if start.distance_to(centre) >= reach and Geometry2D.get_closest_point_to_segment(centre, start, finish).distance_to(centre) < reach:
+		var from_start := start.distance_to(centre)
+		var closest := Geometry2D.get_closest_point_to_segment(centre, start, finish).distance_to(centre)
+		if from_start >= reach and closest < reach:
+			return false
+		# Starting inside the keep-out (a survivor close to it): leave it, never cut across the middle.
+		if from_start < reach and closest < from_start * 0.9:
 			return false
 	if not _circles_ready:
 		_read_circles()

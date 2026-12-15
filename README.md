@@ -51,7 +51,7 @@ The ocean, lighthouse island, rocks, survivors, boats, harbor pier, HUD, stars a
 
 <img src="docs/screenshots/whirlpools-level-9.jpg" width="440" align="right" alt="Level 9 at night with three whirlpools, rocks, a distress flare and two survivors in the beam">
 
-Rotating whirlpools pull the boat towards their dark core. Steer away in time and you escape. Reach the core and the whirlpool spins the boat back to its starting pier, and the level goes on. Anyone aboard falls into the water and drowns, and each of them costs a life. An empty boat only loses the time.
+Each whirlpool's edge is drawn as a dashed ring. The moment the boat crosses it, the whirlpool catches it, spins it in and throws it back to its starting pier, and the level goes on. Engine damage stays. Anyone aboard falls into the water and drowns, and each of them costs a life. An empty boat only loses the time.
 
 Whirlpools are placed on the way out to the survivors (on the line from the pier, or from a nearer survivor, to a survivor), never behind them or out on empty water.
 

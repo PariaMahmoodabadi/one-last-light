@@ -6,7 +6,7 @@ extends SceneTree
 ## the island, a soft touch), the 0.75 s feedback cooldown, 25 % per hit (5 % less per Boat Engine
 ## tier) that stacks down to 0 %, speed = base × upgrade × (50 % … 100 % by engine health) with the
 ## upgrade untouched, no repair during the attempt (not a pickup, a delivery, the dinghy), a win
-## still possible when damaged, resets (retry, whirlpool return, new level), pause, the messages and
+## still possible when damaged, resets (retry, new level; a whirlpool return keeps the damage), pause, the messages and
 ## the ENGINE % gauge.
 ## Fixtures (teleporting the boat, granting tiers, draining air) are marked "(fixture)".
 
@@ -294,13 +294,14 @@ func _check_resets_and_pause() -> void:
 	manager.start_round()
 	_expect(not boat.engine_damaged and manager.economy.speed_level == 1 and is_equal_approx(boat.speed_multiplier, 1.18), "A manual retry starts with a sound engine; the upgrade stays")
 	await _ram_rock()
-	# Thrown back to the pier by a whirlpool: the boat starts out again with a sound engine.
+	# Thrown back to the pier by a whirlpool: the engine stays damaged (no free repair).
 	var pool: Whirlpool = manager.active_whirlpools()[0]
 	boat.global_position = pool.global_position + Vector2(20, 0) # (fixture)
 	boat.velocity = Vector2.ZERO
 	await _until(func() -> bool: return manager.sinking, 4.0)
 	await _until(func() -> bool: return not manager.sinking and manager.round_active, 20.0)
-	_expect(boat.global_position.distance_to(manager.boat_spawn) < 1.0 and not boat.engine_damaged, "Back at the pier after a whirlpool, the boat has a sound engine")
+	_expect(boat.global_position.distance_to(manager.boat_spawn) < 1.0 and boat.engine_damaged and is_equal_approx(boat.engine_health, 0.8),
+		"Back at the pier after a whirlpool, the engine is still damaged (80%)")
 	await _ram_rock()
 	manager.load_level(9)
 	_expect(not boat.engine_damaged, "A new level starts with a sound engine")

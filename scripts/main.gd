@@ -150,7 +150,7 @@ var _sighting_shown: bool = false
 const BANNER_FADE_SECONDS := 0.6
 ## Level 3's first-whirlpool tip.
 const WHIRLPOOL_TIP_TITLE := "WATCH OUT! WHIRLPOOLS PULL YOUR BOAT IN!"
-const WHIRLPOOL_TIP_NOTE := "The center throws you back to the pier, and anyone aboard drowns."
+const WHIRLPOOL_TIP_NOTE := "Cross its dashed ring: back to the pier, and anyone aboard drowns."
 var _banner_queue: Array[String] = []
 var _last_full_bubble: int = -100000
 ## Level 1: the progress bar is explained while the boat is on its way.
@@ -2088,7 +2088,7 @@ func _on_boat_ready() -> void:
 		# After a sinking: a one-line reminder once the boat is back, after the boat's own start line
 		# (deferred), so it is the one left on the status line.
 		var left := lives_left()
-		_on_notification.call_deferred("Steer away from the whirlpools before you reach the dark center  ·  %d %s left." % [left, "life" if left == 1 else "lives"], "warning")
+		_on_notification.call_deferred("Keep outside the whirlpools' dashed rings  ·  %d %s left." % [left, "life" if left == 1 else "lives"], "warning")
 	_showcase_queue.assign(_new_mechanics())
 	_showcase_queue.append_array(manager.economy.unshown)
 	manager.economy.unshown.clear()
@@ -2125,7 +2125,7 @@ func _new_mechanics() -> Array[String]:
 ## Texts of a mechanic moment: [title, explanation].
 const MECHANIC_TEXT := {
 	"air": ["LESS AIR FROM HERE ON", "Survivors now hold their breath for less time. Visit the shop: more seats, a faster engine or the Oxygen Boost help you keep up."],
-	"whirlpool": ["WATCH OUT: WHIRLPOOL!", "Its current pulls your boat in. Steer away in time. The dark center throws you back to the pier, and anyone aboard drowns."],
+	"whirlpool": ["WATCH OUT: WHIRLPOOL!", "Keep outside its dashed ring: cross it and your boat spins in, back to the pier. Anyone aboard drowns, and the engine stays damaged."],
 	"engine": ["ROCKS NOW DAMAGE THE ENGINE", "Each hit on a rock costs 25 % of your engine and makes the boat slower for the rest of the level. Watch ENGINE % at the top."],
 	"boost": ["YOUR OXYGEN BOOST", "Click + on the tank at the bottom left to add a charge, then +15 s to give everyone in the water more air. It blinks at 30 s and 15 s."],
 	"dark": ["NIGHT HAS FALLEN", "In the dark your beam reaches less far. Sweep the sea slowly; the Lighthouse upgrade makes the beam longer."],

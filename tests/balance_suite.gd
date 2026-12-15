@@ -79,6 +79,8 @@ var priority_decisions: Dictionary = {}
 var hold_frames_left := 0
 ## Rock hits that damaged the engine in the current run (Levels 8-15).
 var engine_hits := 0
+## Times a whirlpool caught the boat in the current run.
+var caught := 0
 var held_angle := 0.0
 
 
@@ -100,6 +102,9 @@ func _run() -> void:
 	# Levels 8-15: a rock grazed hard enough damages the engine. The bot should never do that by
 	# accident; if it does, the log says when (the slower boat then explains a tight pickup).
 	boat.rock_hit.connect(func(impact: float) -> void: print("  rock hit at %.0f px/s into the rock (boat speed %.0f)" % [impact, boat.velocity.length()]))
+	manager.boat_sinking.connect(func(pool: Whirlpool) -> void:
+		caught += 1
+		print("  CAUGHT by the whirlpool at %s, %.0f px from its centre (ring %.0f px)" % [pool.global_position, boat.global_position.distance_to(pool.global_position), pool.catch_radius()]))
 	manager.engine_damaged.connect(func() -> void:
 		engine_hits += 1
 		print("  ENGINE DAMAGED by a rock at %.1fs elapsed, boat at %s" % [manager.elapsed_time, boat.global_position]))
@@ -192,6 +197,7 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 		person.picked_up.connect(_record_pickup)
 	tightest_reserve = INF
 	engine_hits = 0
+	caught = 0
 	bot_failed = false
 	dinghy_rescues = 0
 	if not manager.dinghy_delivered.is_connected(_count_dinghy):
@@ -255,7 +261,7 @@ func _play(level_index: int, capacity: int, speed_level: int, label: String, lay
 		description, delivered, level.survivors.size(), manager.lost_count, manager.elapsed_time, level.time_limit, tightest_reserve, str(plan["trips"])])
 	_expect(manager.result == RescueGameManager.Result.VICTORY and delivered == level.survivors.size() and manager.lost_count == 0,
 		"%s: the bot delivers every survivor" % description)
-	_expect(manager.accidents == 0 and not manager.sinking, "%s: steering around the %d whirlpool(s), the boat is never pulled under" % [description, manager.whirlpools.size()])
+	_expect(caught == 0 and not manager.sinking, "%s: steering around the %d whirlpool(s), the boat is never pulled under" % [description, manager.whirlpools.size()])
 	if level.engine_damage:
 		_expect(engine_hits == 0, "%s: sailing its planned routes, the careful bot never damages the engine on a rock (%d)" % [description, engine_hits])
 	_expect(manager.elapsed_time < level.time_limit * 0.6, "%s: and finishes with at least 40%% of the clock to spare (%.0f s used)" % [description, manager.elapsed_time])
@@ -353,6 +359,13 @@ func _sail(point: Vector2, arrival_radius: float) -> void:
 			# A player follows the route's line, not just its end: aiming a little ahead of the closest
 			# point on the leg pulls the boat back whenever the compass headings let it drift aside.
 			var wanted := boat.global_position.direction_to(_aim(leg_start, point)) * boat.effective_speed()
+			# Drifting toward a whirlpool's dashed ring, a player steers away from it before crossing.
+			for pool: Whirlpool in manager.active_whirlpools():
+				# Where the boat will be in a moment counts too: a player turns before the ring, not on it.
+				var ahead := boat.global_position + boat.velocity * 0.35
+				var gap := minf(boat.global_position.distance_to(pool.global_position), ahead.distance_to(pool.global_position)) - pool.catch_radius()
+				if gap < 40.0:
+					wanted += pool.global_position.direction_to(boat.global_position) * boat.effective_speed() * clampf(2.0 - gap / 40.0, 0.8, 2.0)
 			var bearing := (wanted - boat.drift).angle()
 			var lower := floorf(bearing / (PI / 4.0)) * (PI / 4.0)
 			steer_phase += (bearing - lower) / (PI / 4.0)
@@ -360,12 +373,13 @@ func _sail(point: Vector2, arrival_radius: float) -> void:
 			if steer_phase >= 1.0:
 				held_angle = lower + PI / 4.0
 				steer_phase -= 1.0
-			hold_frames_left = HOLD_FRAMES if _clear_of_rocks(CAREFUL_DISTANCE) else CAREFUL_HOLD_FRAMES
+			hold_frames_left = HOLD_FRAMES if _clear_of_rocks(CAREFUL_DISTANCE) and not _near_ring(40.0) else CAREFUL_HOLD_FRAMES
 		hold_frames_left -= 1
 		var heading := Vector2.from_angle(held_angle)
 		var strengths := [-heading.x, heading.x, -heading.y, heading.y]
 		# Close beside a rock a careful player eases off a fast boat rather than risk the engine.
-		var ease := boat.velocity.length() > CAREFUL_SPEED and not _clear_of_rocks(CAREFUL_DISTANCE * 0.75)
+		# Never beside a whirlpool's ring, though: coasting there would carry the boat across it.
+		var ease := boat.velocity.length() > CAREFUL_SPEED and not _clear_of_rocks(CAREFUL_DISTANCE * 0.75) and not _near_ring(40.0)
 		for index in range(KEYS.size()):
 			if strengths[index] > 0.5 and not ease:
 				Input.action_press(KEYS[index])
@@ -382,6 +396,14 @@ func _aim(from: Vector2, to: Vector2) -> Vector2:
 		return to
 	var along := (boat.global_position - from).dot(from.direction_to(to))
 	return from.lerp(to, clampf((along + LOOKAHEAD) / length, 0.0, 1.0))
+
+
+func _near_ring(gap: float) -> bool:
+	for pool: Whirlpool in manager.active_whirlpools():
+		var ahead := boat.global_position + boat.velocity * 0.35
+		if minf(boat.global_position.distance_to(pool.global_position), ahead.distance_to(pool.global_position)) - pool.catch_radius() < gap:
+			return true
+	return false
 
 
 func _clear_of_rocks(distance: float) -> bool:

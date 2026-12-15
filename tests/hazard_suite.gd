@@ -43,7 +43,6 @@ func _run() -> void:
 	await _check_art()
 	_check_pull_field()
 	await _check_attraction()
-	await _check_frame_rate()
 	await _check_whirlpool_return()
 	await _check_game_lost_and_retry()
 	await _check_full_boat_lost()
@@ -159,108 +158,41 @@ func _check_pull_field() -> void:
 	pool.strength = manager.levels[3].whirlpool_strength
 
 
-# --- 4. The current on the real boat -----------------------------------------------------------
+# --- 4. The dashed ring catches the boat ------------------------------------------------------
 
 func _check_attraction() -> void:
 	await _start_plain(5, 7)
 	var pool: Whirlpool = manager.whirlpools[0]
 	var out_dir := _open_direction(pool)
-	# Outside: unaffected.
-	_park(pool, out_dir, pool.outer_radius() + 20.0)
+	# Outside the dashed ring: nothing happens.
+	_park(pool, out_dir, pool.outer_radius() + 15.0)
 	var start := boat.global_position
 	await _physics(2.0)
-	_expect(start.distance_to(boat.global_position) < 0.5 and not pool.pulling, "A boat stopped outside the pull stays put (moved %.2f px in 2 s)" % start.distance_to(boat.global_position))
-	# Inside: carried in, smoothly.
-	_park(pool, out_dir, 80.0)
-	var biggest_step := 0.0
-	var last := _distance(pool)
-	for frame in range(60):
-		await physics_frame
-		biggest_step = maxf(biggest_step, absf(last - _distance(pool)))
-		last = _distance(pool)
-	_expect(_distance(pool) < 80.0 - 8.0 and pool.pulling and boat.drift.length() > 0.0, "Inside the pull a stopped boat drifts in (80 → %.0f px in 1 s) and the ring lights up" % _distance(pool))
-	_expect(biggest_step < 1.6, "No jump: at most %.2f px per frame" % biggest_step)
-	# Reaction time from the edge, at every level's strength: a passive boat takes a while to sink.
-	for level in manager.levels:
-		if level.whirlpool_count == 0:
-			continue
-		await _start_plain(5, 7)
-		pool = manager.whirlpools[0]
-		pool.strength = level.whirlpool_strength # (fixture) this level's strength on the Level 5 whirlpool
-		# A stopped boat at 80% of the pull radius (inside the dashed ring) drifts in over a couple
-		# of seconds: long enough to react. Right at the edge the pull is too faint to carry it in at all.
-		var away := _open_direction(pool)
-		_park(pool, away, pool.outer_radius() * 0.8)
-		var seconds := 0.0
-		while not manager.sinking and seconds < 20.0:
-			await physics_frame
-			seconds += 1.0 / 60.0
-		# Levels 11-15 pull harder on purpose, but a stopped boat still takes over a second to sink.
-		var least := 1.5 if level.level_number <= 10 else 1.25
-		_expect(manager.sinking and seconds >= least, "Level %d strength: a stopped boat at 80%% of the pull radius sinks after %.1f s, not at once (at least %.2f s)" % [level.level_number, seconds, least])
-		main.call("_leave_level")
-		# The same boat, steered out after a full second of doing nothing, gets away.
-		await _start_plain(5, 7)
-		pool = manager.whirlpools[0]
-		pool.strength = level.whirlpool_strength
-		_park(pool, away, pool.outer_radius() * 0.8)
-		await _physics(1.0)
-		var late := await _hold_until_out(pool, away, 8.0)
-		_expect(late > 0.0 and manager.accidents == 0, "Level %d strength: reacting 1 s late with the starting boat still escapes (in %.1f s)" % [level.level_number, late])
-		main.call("_leave_level")
-	# Escape with the starting boat, from deep inside, at the strongest level strength.
-	for engine in [0, 2]:
-		for depth in [60.0, 30.0]:
-			await _start_plain(5, 7, engine)
-			pool = manager.whirlpools[0]
-			pool.strength = 1.0 # (fixture) stronger than any level
-			var away := _open_direction(pool)
-			_park(pool, away, depth)
-			var escaped_after := await _hold_until_out(pool, away, 6.0)
-			_expect(escaped_after > 0.0 and not manager.sinking and manager.accidents == 0,
-				"Engine %d/2: from %.0f px, steering straight out at once escapes in %.1f s" % [engine, depth, escaped_after])
-			main.call("_leave_level")
-	# The engine helps but changes nothing about the water.
-	await _start_plain(5, 7, 0)
-	pool = manager.whirlpools[0]
-	var away0 := _open_direction(pool)
-	var probe := pool.global_position + away0 * 50.0
-	var drift_plain := boat.current_at(probe)
-	_park(pool, away0, 50.0)
-	var slow := await _hold_until_out(pool, away0, 6.0)
+	_expect(start.distance_to(boat.global_position) < 0.5 and not pool.pulling and not manager.sinking,
+		"A boat stopped just outside the dashed ring stays put and is not caught (moved %.2f px in 2 s)" % start.distance_to(boat.global_position))
 	main.call("_leave_level")
-	await _start_plain(5, 7, 2)
-	pool = manager.whirlpools[0]
-	var drift_fast := boat.current_at(probe)
-	_park(pool, away0, 50.0)
-	var fast := await _hold_until_out(pool, away0, 6.0)
-	_expect(drift_plain.is_equal_approx(drift_fast), "The current does not depend on the engine")
-	_expect(fast > 0.0 and slow > 0.0 and fast < slow, "Engine 2/2 escapes sooner than the starting engine (%.2f s vs %.2f s), and neither needs it" % [fast, slow])
-	# Steering stays responsive inside the pull: a sideways key moves the boat sideways.
-	_park(pool, away0, 70.0)
-	var side := away0.orthogonal()
-	var before := boat.global_position
-	await _hold(side, 0.5)
-	_expect((boat.global_position - before).dot(side) > 30.0, "Steering still answers in the pull: %.0f px sideways in 0.5 s" % (boat.global_position - before).dot(side))
-	main.call("_leave_level")
-
-
-# --- 5. Frame-rate independence ----------------------------------------------------------------
-
-func _check_frame_rate() -> void:
-	var ends: Array[float] = []
+	# Sailing in at every tick rate: caught the moment its centre crosses the ring, not near the eye.
+	var caught: Array[float] = []
 	for rate in [30, 60, 120]:
 		await _start_plain(5, 7)
-		var pool: Whirlpool = manager.whirlpools[0]
+		pool = manager.whirlpools[0]
 		Engine.physics_ticks_per_second = rate
-		_park(pool, _open_direction(pool), 85.0)
-		for tick in range(rate): # one second of physics at this rate
+		_park(pool, out_dir, pool.outer_radius() + 40.0)
+		_press(-out_dir)
+		var at := -1.0
+		var guard := 0
+		while at < 0.0 and guard < rate * 4:
 			await physics_frame
-		ends.append(_distance(pool))
+			guard += 1
+			if manager.sinking:
+				at = _distance(pool)
+		_release()
 		Engine.physics_ticks_per_second = 60
+		caught.append(at)
+		_expect(at > pool.catch_radius() - 8.0 and at <= pool.catch_radius() and boat.sinking and not boat.controls_enabled,
+			"At %d ticks per second the boat is caught right at the dashed ring (%.1f px from the centre, ring at %.0f px)" % [rate, at, pool.catch_radius()])
+		await _until(func() -> bool: return not manager.sinking, 6.0)
 		main.call("_leave_level")
-	_expect(absf(ends[0] - ends[1]) < 3.0 and absf(ends[2] - ends[1]) < 3.0,
-		"The same drift at 30, 60 and 120 physics ticks per second (%.1f, %.1f, %.1f px after 1 s)" % [ends[0], ends[1], ends[2]])
 
 
 # --- 6. Caught by a whirlpool: back to the pier, passengers drown ------------------------------

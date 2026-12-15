@@ -313,7 +313,8 @@ func _physics_process(_delta: float) -> void:
 	for whirlpool in whirlpools:
 		var active := afloat and whirlpool.visible
 		whirlpool.pulling = active and whirlpool.in_pull(boat.global_position)
-		if active and whirlpool.in_core(boat.global_position):
+		# Crossing the dashed ring is enough: the boat is caught, spins and is pulled under.
+		if active and whirlpool.in_catch(boat.global_position):
 			_start_sinking(whirlpool)
 			return
 
@@ -368,6 +369,7 @@ func prepare_round(after_accident: bool = false) -> void:
 	clock.reset(level.time_limit)
 	_warning_cooldown = 0.0
 	boat.reset_boat(boat_spawn)
+	boat.repair_engine() # A new attempt starts with a sound engine (a whirlpool's trip back to the pier does not).
 	_apply_darkness(level.darkness_at(0.0))
 	apply_upgrades()
 	_lay_out_attempt()

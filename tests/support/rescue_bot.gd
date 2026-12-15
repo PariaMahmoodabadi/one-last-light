@@ -162,6 +162,11 @@ func sail(point: Vector2, arrival_radius: float) -> void:
 			break
 		if _hold <= 0:
 			var wanted := boat.global_position.direction_to(_aim(leg_start, point)) * boat.effective_speed()
+			# Drifting toward a whirlpool's dashed ring, a player steers away from it before crossing.
+			for pool: Whirlpool in manager.active_whirlpools():
+				var gap := boat.global_position.distance_to(pool.global_position) - pool.catch_radius()
+				if gap < 40.0:
+					wanted += pool.global_position.direction_to(boat.global_position) * boat.effective_speed() * clampf(2.0 - gap / 40.0, 0.8, 2.0)
 			var bearing := (wanted - boat.drift).angle()
 			var lower := floorf(bearing / (PI / 4.0)) * (PI / 4.0)
 			_phase += (bearing - lower) / (PI / 4.0)
@@ -173,7 +178,7 @@ func sail(point: Vector2, arrival_radius: float) -> void:
 		_hold -= 1
 		var heading := Vector2.from_angle(_angle)
 		var strengths := [-heading.x, heading.x, -heading.y, heading.y]
-		var ease := boat.velocity.length() > 60.0 and not _clear_of_rocks(45.0) # As balance_suite.
+		var ease := boat.velocity.length() > 60.0 and not _clear_of_rocks(45.0) and not _near_ring(40.0) # As balance_suite.
 		for index in range(KEYS.size()):
 			if strengths[index] > 0.5 and not ease:
 				Input.action_press(KEYS[index])
@@ -201,6 +206,13 @@ func _brake_for(direction: Vector2) -> void:
 		if absf(boat.velocity.cross(direction)) < 20.0 or not manager.round_active:
 			break
 		await tree.physics_frame
+
+
+func _near_ring(gap: float) -> bool:
+	for pool: Whirlpool in manager.active_whirlpools():
+		if boat.global_position.distance_to(pool.global_position) - pool.catch_radius() < gap:
+			return true
+	return false
 
 
 func _clear_of_rocks(distance: float) -> bool:

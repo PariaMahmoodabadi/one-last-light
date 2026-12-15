@@ -65,10 +65,12 @@ func eye_radius() -> float:
 
 ## How strongly the water pulls at this distance from the centre, from 0 (outside) to 1 (at the core).
 func pull_share(distance: float) -> float:
-	var outer := outer_radius()
-	if distance >= outer:
+	# Only inside the dashed ring, where the boat is already caught: outside it the water is calm,
+	# so nothing drags a boat across the ring that the player did not steer there.
+	var edge := catch_radius()
+	if distance >= edge:
 		return 0.0
-	var t := clampf((outer - distance) / maxf(outer - eye_radius(), 1.0), 0.0, 1.0)
+	var t := clampf((edge - distance) / maxf(edge - eye_radius(), 1.0), 0.0, 1.0)
 	return pow(t * t * (3.0 - 2.0 * t), pull_falloff)
 
 
@@ -89,6 +91,19 @@ func current_at(point: Vector2) -> Vector2:
 
 func in_pull(point: Vector2) -> bool:
 	return global_position.distance_to(point) < outer_radius()
+
+
+## The dashed ring: a boat whose centre crosses it is caught, spun in and thrown back to the pier.
+## A little inside the reach of the current, so a route planned around the pull keeps clear of it.
+const CATCH_SHARE := 0.7
+
+
+func catch_radius() -> float:
+	return outer_radius() * CATCH_SHARE
+
+
+func in_catch(point: Vector2) -> bool:
+	return global_position.distance_to(point) <= catch_radius()
 
 
 func in_core(point: Vector2) -> bool:
@@ -120,9 +135,9 @@ func _draw() -> void:
 	var pulse := 0.5 + 0.5 * sin(_time * 3.2)
 	draw_circle(Vector2.ZERO, eye, Color(0.05, 0.13, 0.17, 0.85))
 	draw_arc(Vector2.ZERO, eye, 0.0, TAU, 32, Color(GameArt.HEART_RED, 0.30 + 0.25 * pulse), 1.6, true)
-	# The edge of the pull: a faint dashed ring turning with the water, brighter while the boat is in it.
-	var ring_alpha := 0.34 if pulling else 0.14
+	# The catch line: a dashed ring turning with the water, brighter while the boat is in the pull.
+	var ring_alpha := 0.6 if pulling else 0.32
 	var dash := TAU / RING_DASHES
 	for index in range(RING_DASHES):
 		var start := SPIN_DIRECTION * _spin * 0.5 + index * dash
-		draw_arc(Vector2.ZERO, outer, start, start + dash * 0.5, 4, Color(GameArt.LIGHT, ring_alpha), 1.2, true)
+		draw_arc(Vector2.ZERO, catch_radius(), start, start + dash * 0.5, 4, Color(GameArt.LIGHT, ring_alpha), 1.6, true)

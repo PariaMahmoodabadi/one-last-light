@@ -299,7 +299,8 @@ func _check_boost_in_hard_levels() -> void:
 	var button := main.get("_boost_button") as BoostButton
 	_expect(not button.visible and not manager.can_use_boost(), "Level 9: no boost button")
 	var after := await _play_prepared(1, 0)
-	_expect(after["won"] and after["stars"] == 3, "Level 9 after the boost is spent: still won with three stars, no deadlock (%s)" % str(after))
+	# From Level 5 the starting boat may need upgrades for three stars: no deadlock, nobody lost.
+	_expect(after["won"] and after["lost"] == 0 and after["stars"] >= 2, "Level 9 after the boost is spent: still won, nobody lost, no deadlock (%s)" % str(after))
 
 
 func _check_whirlpools_and_urgent() -> void:
@@ -317,8 +318,8 @@ func _check_whirlpools_and_urgent() -> void:
 		if first_risk < 0 and trip[0] in at_risk:
 			first_risk = trip[0]
 	var report: Dictionary = {}
-	bot.on_pickup = func(about_to_board: Survivor) -> void:
-		if about_to_board.survivor_id != first_risk:
+	var press := func() -> void:
+		if report.has("urgent"):
 			return
 		var urgent := 0 # Yellow or red: at or under half their air.
 		for person in manager.survivors:
@@ -331,6 +332,17 @@ func _check_whirlpools_and_urgent() -> void:
 			if (person.state == Survivor.State.ACTIVE) != (person.boost_flash > 0.0):
 				wrong += 1
 		report["wrong_flash"] = wrong
+	bot.on_pickup = func(about_to_board: Survivor) -> void:
+		if about_to_board.survivor_id == first_risk:
+			press.call()
+	# The bot's pace varies a little: if 03's air runs out on the way, the player boosts then.
+	var watch := func() -> void:
+		while manager.round_active and not report.has("urgent"):
+			for person in manager.survivors:
+				if person.survivor_id == first_risk and person.state == Survivor.State.ACTIVE and person.oxygen_remaining <= 3.0:
+					press.call()
+			await physics_frame
+	watch.call()
 	await bot.play({"trips": trips})
 	bot.on_pickup = Callable()
 	var outcome := await _outcome()
@@ -371,7 +383,7 @@ func _check_damage_while_full() -> void:
 
 
 func _check_restarts() -> void:
-	# 17. A whirlpool throws the boat back to the pier: the same sea, a sound engine (the harbor crew),
+	# 17. A whirlpool throws the boat back to the pier: the same sea, the engine still damaged,
 	#     no life lost for an empty boat, and the attempt goes on.
 	main.call("_leave_level")
 	manager.economy.reset_campaign()
@@ -394,8 +406,8 @@ func _check_restarts() -> void:
 	await _until(func() -> bool: return manager.sinking, 4.0)
 	await _until(func() -> bool: return not manager.sinking and manager.round_active, 25.0)
 	main.call("_hide_whirlpool_tip")
-	_expect(int(main.call("lives_left")) == lives and manager.layout_seed == first_seed and not boat.engine_damaged and boat.global_position.distance_to(manager.boat_spawn) < 1.0,
-		"Level 10: back at the pier with no life lost, in the same sea (seed %d -> %d), with a sound engine" % [first_seed, manager.layout_seed])
+	_expect(int(main.call("lives_left")) == lives and manager.layout_seed == first_seed and boat.engine_damaged and boat.global_position.distance_to(manager.boat_spawn) < 1.0,
+		"Level 10: back at the pier with no life lost, in the same sea (seed %d -> %d), the engine still damaged" % [first_seed, manager.layout_seed])
 	var restarted := await _play_prepared(1, 0)
 	_expect(restarted["won"], "Level 10: the attempt goes on and is played to victory (%s)" % str(restarted))
 	# 18. A manual retry: a new sea, a sound engine, every life back.

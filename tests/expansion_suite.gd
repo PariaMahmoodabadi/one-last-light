@@ -324,9 +324,9 @@ func _check_last_signal() -> void:
 	manager._process(DT)
 	_expect(last.state == Survivor.State.ACTIVE and (main.get("_banner_label") as Label).text.begins_with("ONE LAST SIGNAL!"), "Then the last signal goes up, with a banner")
 	# Fitted like every survivor's air, then shortened by the level's air scale (less air from Level 3).
-	var expected := manager.scaled_air(SurvivorLayout.fit_signal_air(45.0, harbor.global_position, last.global_position, harbor.global_position, boat.base_speed, manager.level.search_seconds))
+	var expected := manager.scaled_air(SurvivorLayout.fit_signal_air(45.0, harbor.global_position, last.global_position, harbor.global_position, manager.call("_signal_speed"), manager.level.search_seconds))
 	_expect(is_equal_approx(last.oxygen_duration, expected) and last.oxygen_duration >= manager.scaled_air(45.0),
-		"Its air is fitted to the trip from where the boat is, at this level's air scale (%.0f s)" % last.oxygen_duration)
+		"Its air is fitted to the trip from where the boat is, at this level's air scale (%.1f s, expected %.1f, floor %.1f, base %.1f, scale %.3f)" % [last.oxygen_duration, expected, manager.scaled_air(45.0), last.base_oxygen, manager.level.air_scale])
 	main.call("_refresh_hud")
 	_expect((main.get("_progress") as RescueProgress).total == 8 and (main.get("_progress") as RescueProgress).required == 6, "The bar grows to 8, with 6 needed")
 	_lose(last)

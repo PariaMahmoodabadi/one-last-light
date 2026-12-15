@@ -257,7 +257,6 @@ func reset_boat(spawn_position: Vector2) -> void:
 	_damage_flash = 0.0
 	_impact_cooldown = 0.0
 	_last_touch.clear()
-	repair_engine() # A new attempt starts with a sound engine.
 	passengers.clear()
 	controls_enabled = true
 	passenger_count_changed.emit()

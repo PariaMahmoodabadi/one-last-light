@@ -806,6 +806,8 @@ func layout_options() -> Dictionary:
 		options["urgent"] = true
 	if level.search_seconds > 0.0:
 		options["search"] = level.search_seconds
+	if economy.has_dinghy:
+		options["dinghy"] = true
 	if level.last_signal_count() > 0:
 		var reserve: Array = []
 		for spec in level.survivors:

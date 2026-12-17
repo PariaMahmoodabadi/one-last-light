@@ -240,24 +240,24 @@ func _check_layout_rules() -> void:
 
 func _check_night() -> void:
 	manager.load_level(11) # Level 12
-	_expect(is_equal_approx(manager.darkness, 0.6) and is_equal_approx(lighthouse.beam_length, 660.0 * (1.0 - 0.6 * 0.6)), "Level 12: night shortens the beam to %.0f px" % lighthouse.beam_length)
+	_expect(is_equal_approx(manager.darkness, 0.7) and is_equal_approx(lighthouse.beam_length, 660.0 * (1.0 - 0.6 * 0.7)), "Level 12: night shortens the beam to %.0f px" % lighthouse.beam_length)
 	economy.levels["light"] = 1
 	manager.apply_upgrades()
-	_expect(is_equal_approx(lighthouse.beam_length, 660.0 * 0.64 + 110.0), "Level 12: Lighthouse Power 1/2 adds its full 110 px at night (%.0f px)" % lighthouse.beam_length)
+	_expect(is_equal_approx(lighthouse.beam_length, 660.0 * 0.58 + 110.0), "Level 12: Lighthouse Power 1/2 adds its full 110 px at night (%.0f px)" % lighthouse.beam_length)
 	var corner := Vector2(114, 478)
-	_expect(corner.distance_to(lighthouse.global_position) <= lighthouse.beam_length and corner.distance_to(lighthouse.global_position) > 660.0 * 0.64,
+	_expect(corner.distance_to(lighthouse.global_position) <= lighthouse.beam_length and corner.distance_to(lighthouse.global_position) > 660.0 * 0.58,
 		"Level 12: with it the beam reaches the far corners again; without it, it does not")
 	economy.levels.clear()
 	await _start_level(13)
-	_expect(is_equal_approx(manager.darkness, 0.4), "Level 13 starts at darkness 0.4")
+	_expect(is_equal_approx(manager.darkness, 0.5), "Level 13 starts at darkness 0.5")
 	manager._process(60.0)
-	_expect(is_equal_approx(manager.darkness, 0.7) and is_equal_approx(lighthouse.night_scale, 1.0 - 0.6 * 0.7), "Level 13: after 60 s the dark has grown halfway (0.7)")
+	_expect(is_equal_approx(manager.darkness, 0.75) and is_equal_approx(lighthouse.night_scale, 1.0 - 0.6 * 0.75), "Level 13: after 60 s the dark has grown halfway (0.75)")
 	manager._process(80.0)
 	_expect(is_equal_approx(manager.darkness, 1.0), "Level 13: after the ramp it stays at 1.0")
 	main.call("_redraw_sea_if_needed")
 	_expect(is_equal_approx(main.get("_drawn_darkness"), 1.0), "The water is drawn as dark as the level is")
 	main.call("_begin_level_intro")
-	_expect(is_equal_approx(manager.darkness, 0.4), "A retry starts in the evening light again")
+	_expect(is_equal_approx(manager.darkness, 0.5), "A retry starts in the evening light again")
 
 
 func _check_flares() -> void:

@@ -3,7 +3,7 @@ extends SceneTree
 ## Phases 3 & 4 together: engine damage, the rebalanced oxygen, the Oxygen Boost, random rocks and
 ## whirlpools, played end to end by RescueBot on the real scene with the movement keys and Shift.
 ## 1. The oxygen curve over many seeded layouts (planner on real routes, no play).
-## 2. The designed boost challenges (Level 5 seeds 15 and 90, starting boat, nearest
+## 2. The designed boost challenges (Level 5 seeds 15 and 95, starting boat, nearest
 ##    first, found and confirmed by tests/tools/boost_challenge_search.gd): no boost -> 2 stars, the
 ##    boost pressed just before the first at-risk pickup -> 3 stars, pressed just after it -> 2 stars.
 ## 3. The eighteen Level 8-10 scenarios (see SCENARIOS below and TESTING.md).
@@ -14,7 +14,7 @@ const SAIL_IN_SECONDS := 3.0
 const OXYGEN_SEEDS := 20
 ## The designed boost challenges: [level, seed, survivors picked up in the red without the boost, in
 ## the order nearest-first reaches them].
-const CHALLENGES := [[5, 15, [4]], [5, 90, [3]]]
+const CHALLENGES := [[5, 15, [4]], [5, 95, [2]]]
 
 var checks: int = 0
 var failures: Array[String] = []

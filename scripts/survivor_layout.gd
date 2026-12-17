@@ -23,6 +23,10 @@ const SEA := Rect2(24, 116, 1104, 452)
 const CLEARANCE := 40.0
 ## Room to the chart's left, right and bottom edge, so the marker and its "AIR" label sit well inside.
 const EDGE_MARGIN := 90.0
+## Survivors keep this far from either side of the dinghy's reach ring (RescueDinghy.RANGE).
+const DINGHY_RING_BAND := 40.0
+## True while laying out a level the player brings the dinghy to (see generate's options).
+var _dinghy_ring := false
 ## Longest straight line from the harbor: nobody is put so far away that the trip itself is the problem.
 const MAX_HARBOR_DISTANCE := 820.0
 ## Nobody floats in the top strip where the warning banner and the progress callout appear.
@@ -84,6 +88,7 @@ func _init(world: Node) -> void:
 func generate(budgets: Array, harbor: Vector2, lighthouse: Vector2, speed: float, start_delay: float, avoid_cue: bool, options: Dictionary = {}) -> Array:
 	var spacing: float = options.get("spacing", MIN_SPACING)
 	var cluster: int = options.get("cluster", 0)
+	_dinghy_ring = options.get("dinghy", false)
 	var best: Array = []
 	var best_score := -1.0
 	for attempt in range(CANDIDATES):
@@ -332,6 +337,9 @@ func _valid(point: Vector2, taken: Array, harbor: Vector2, lighthouse: Vector2, 
 		return false
 	var from_harbor := point.distance_to(harbor)
 	if from_harbor < harbor_gap or from_harbor > reach or point.distance_to(lighthouse) < LANDMARK_GAP:
+		return false
+	# With the dinghy, never on its dashed reach ring: clearly inside it (fetched) or clearly outside.
+	if _dinghy_ring and absf(from_harbor - RescueDinghy.RANGE) < DINGHY_RING_BAND:
 		return false
 	if avoid_cue and CUE_AREA.has_point(point):
 		return false

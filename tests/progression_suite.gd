@@ -1021,7 +1021,7 @@ func _check_shop_layout() -> void:
 	var heights := true
 	for card in cards:
 		heights = heights and is_equal_approx((card as Control).size.y, (cards[0] as Control).size.y)
-	_expect(heights, "Every card has the same height (%.0f px)" % (cards[0] as Control).size.y)
+	_expect(heights, "Every card has the same height (%.0f px; %s)" % [(cards[0] as Control).size.y, str(cards.map(func(c: Control) -> String: return "%s %.0f" % [c.name, c.size.y]))])
 	var below := [(_menu_node("ShopFeedback") as Control).get_global_rect(), (_menu_node("ShopBack") as Control).get_global_rect()]
 	_expect(below[0].position.y >= bottom_rect.end.y and below[1].position.y >= below[0].end.y and screen.encloses(below[1]),
 		"The purchase line and BACK sit below the cards, on screen")

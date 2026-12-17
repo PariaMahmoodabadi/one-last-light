@@ -34,6 +34,8 @@ const ARRIVAL_GAP := 30.0
 const CANDIDATES := 4
 ## Rocks that fill the open sea (see place_near) look at this many spots and take the emptiest.
 const FILL_CANDIDATES := 24
+## How far from a survivor (or 60 % of it from the way out to one) a filling rock may lie.
+const FILL_REACH := 190.0
 const TRIES := 600
 ## Rocks near the survivors (place_near): open water between a rock's edge and a survivor's centre
 ## (the boat's pickup ring of 48 px plus its hull), and how far beyond that a rock may lie. The
@@ -112,7 +114,7 @@ func place_near(rocks: Array, count: int, context: Dictionary, anchors: Array, s
 			elif index < way_count:
 				spot = _pick_on_way(specs, radius, variant, context, start, anchor)
 			else:
-				spot = _pick(specs, radius, variant, context, FILL_CANDIDATES)
+				spot = _pick_fill(specs, radius, variant, context, order, start)
 			if spot != Vector2.INF:
 				break
 		if spot == Vector2.INF:
@@ -194,6 +196,35 @@ func _pick(placed: Array, radius: float, variant: int, context: Dictionary, cand
 			best = point
 		found += 1
 		if found >= candidates:
+			break
+	return best
+
+
+## A rock that fills the open sea where the rescues happen: within FILL_REACH of a survivor or of
+## the straight way out to one, the candidate furthest from the rocks already placed. Never out in
+## an empty corner nobody sails to.
+func _pick_fill(placed: Array, radius: float, variant: int, context: Dictionary, anchors: Array, start: Vector2) -> Vector2:
+	var sea := SurvivorLayout.SEA.grow(-(radius + PASSAGE))
+	var best := Vector2.INF
+	var best_gap := -1.0
+	var found := 0
+	for attempt in range(TRIES):
+		var point := Vector2(rng.randf_range(sea.position.x, sea.end.x), rng.randf_range(sea.position.y, sea.end.y)).round()
+		var near_rescue := false
+		for anchor: Vector2 in anchors:
+			if point.distance_to(anchor) <= FILL_REACH or Geometry2D.get_closest_point_to_segment(point, start, anchor).distance_to(point) <= FILL_REACH * 0.6:
+				near_rescue = true
+				break
+		if not near_rescue or not valid(point, radius, variant, placed, context):
+			continue
+		var gap := INF
+		for other: Dictionary in placed:
+			gap = minf(gap, point.distance_to(other["position"]))
+		if gap > best_gap:
+			best_gap = gap
+			best = point
+		found += 1
+		if found >= FILL_CANDIDATES:
 			break
 	return best
 

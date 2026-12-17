@@ -26,6 +26,14 @@ const RESULTS_WIDTH := 720.0
 ## Level-Complete-page.png's three buttons (248 x 53 at 0.6).
 const RESULT_BUTTON := Vector2(149, 32)
 const SHOP_WIDTH := 900.0
+## Half a line under a NEW shop card: why the new item helps.
+const NEW_NOTES := {
+	"capacity": "More people per trip: fewer trips home.",
+	"boost": "One click in a level: +15 s of air for all.",
+	"engine": "A faster boat; rocks hurt the engine less.",
+	"light": "Your beam reaches much further at night.",
+	"dinghy": "A helper boat fetches people near the harbor.",
+}
 ## Shop cards: three on top (Boat Capacity, Boat Engine, Lighthouse Power), two centred below.
 const SHOP_CARD_WIDTH := 266.0
 const SHOP_ROWS := [["capacity", "engine", "light"], ["boost", "dinghy"]]
@@ -475,7 +483,7 @@ static func reading_seconds(text: String) -> float:
 
 
 func _on_round_started() -> void:
-	if manager.level.show_mouse_cue:
+	if manager.level.show_mouse_cue and not _is_replay():
 		_cue.play(manager.level.boat_waits_for_mouse)
 	_notice_time = 0.0
 	_notice_guard = 0.0
@@ -648,9 +656,10 @@ func _show_level_map() -> void:
 	# The shop is reachable from the map once it has opened (after the first win of Level 3).
 	var shop := _button("SHOP" if manager.shop_unlocked() else "SHOP  ·  OPENS AFTER LEVEL 3", _show_shop.bind(true))
 	shop.name = "MapShopButton"
-	shop.custom_minimum_size = Vector2(116 if manager.shop_unlocked() else 250, 26)
+	shop.custom_minimum_size = Vector2(140 if manager.shop_unlocked() else 250, 32)
 	shop.add_theme_font_size_override("font_size", 13)
 	shop.disabled = not manager.can_shop()
+	_make_shop_button(shop)
 	header.add_child(shop)
 	var grid := GridContainer.new()
 	grid.name = "LevelGrid"
@@ -840,6 +849,7 @@ func _show_level_complete() -> void:
 	for button: Button in [shop, map, _continue_button]:
 		button.custom_minimum_size = RESULT_BUTTON # Wider only if the label needs it.
 		button.add_theme_font_size_override("font_size", 13)
+	_make_shop_button(shop)
 	_refresh_shop_ui()
 	if manager.shop_just_opened:
 		shop.grab_focus()
@@ -1045,7 +1055,8 @@ func _shop_card(entry: Dictionary) -> PanelContainer:
 	button.add_theme_font_size_override("font_size", 13)
 	box.add_child(button)
 	_shop_widgets[id] = {"card": card, "button": button, "status": status, "icon": icon, "tier": tier,
-		"pips": pips, "current": current, "next": next, "header": header}
+		"pips": pips, "current": current, "next": next, "header": header, "detail": detail}
+	card.resized.connect(func() -> void: card.pivot_offset = card.size * 0.5)
 	return card
 
 
@@ -1306,7 +1317,7 @@ func _refresh_shop_ui() -> void:
 				status.text = "Waits in the harbor every level"
 				button.text = "OWNED"
 			"ready":
-				status.text = "Click + on the boost at the start of a level"
+				status.text = "Click the tank in a level: +15 s for all"
 				button.text = "%d LEFT" % manager.economy.boost_charges
 			"used":
 				status.text = "Used: once per campaign"
@@ -1321,13 +1332,23 @@ func _refresh_shop_ui() -> void:
 				status.text = "Ready to upgrade" if tiered else "Ready to buy"
 				button.text = "%s  ·  %d POINTS" % [verb, price]
 		# An upgrade the furthest open level just unlocked carries a NEW tag until its first purchase.
-		if reason in ["", "points"] and level == 0 and int(entry["unlock_level"]) == manager.next_level_number():
+		var fresh: bool = reason in ["", "points"] and level == 0 and int(entry["unlock_level"]) == manager.next_level_number()
+		if fresh:
 			status.text = "NEW  ·  " + status.text
+		# A NEW card is drawn bigger, in a gold frame, with half a line on what it does.
+		# (In place of the usual description, so every card keeps the same height.)
+		var detail := widgets["detail"] as Label
+		detail.text = String(NEW_NOTES.get(id, entry["detail"])) if fresh else String(entry["detail"])
+		detail.add_theme_color_override("font_color", GOLD if fresh else MUTED)
+		card.scale = Vector2.ONE * (1.06 if fresh else 1.0)
+		card.z_index = 1 if fresh else 0
 		button.disabled = not active
 		card.set_meta("state", "owned" if done else ("used" if reason == "used" else ("active" if active else "grey")))
 		var card_style := GameArt.card_style()
 		if done:
 			card_style.border_color = GameArt.PERSON_GREEN.lightened(0.35)
+		elif fresh:
+			card_style.border_color = GOLD
 		elif active:
 			card_style.border_color = GameArt.STAR_YELLOW
 		card.add_theme_stylebox_override("panel", card_style)
@@ -1836,7 +1857,7 @@ func _hide_whirlpool_tip() -> void:
 
 
 func _on_survivor_spotted(_survivor: Survivor) -> void:
-	if _sighting_shown or manager.level.first_sighting_message == "":
+	if _sighting_shown or manager.level.first_sighting_message == "" or _is_replay():
 		return
 	_sighting_shown = true
 	_show_banner(manager.level.first_sighting_message)
@@ -1866,7 +1887,7 @@ func _advance_banner(delta: float) -> void:
 
 ## The tour only ever shows in a running, unpaused level that has show_tour.
 func _advance_tour(delta: float) -> void:
-	var live := manager.round_active and not _paused and not _heart_freeze and not _showcase_active and manager.level.show_tour
+	var live := manager.round_active and not _paused and not _heart_freeze and not _showcase_active and manager.level.show_tour and not _is_replay()
 	_tour.visible = live
 	if not live:
 		return
@@ -2085,7 +2106,7 @@ func _build_showcase() -> void:
 func _on_boat_ready() -> void:
 	# Level 3's whirlpool tip comes once the boat can move, when it is about to matter.
 	# (Shown after the moments below, so the two panels never overlap.)
-	_whirlpool_tip_pending = manager.level.whirlpool_intro and not manager.whirlpools.is_empty() and not _restarted_after_accident and manager.round_active
+	_whirlpool_tip_pending = manager.level.whirlpool_intro and not manager.whirlpools.is_empty() and not _restarted_after_accident and manager.round_active and not _is_replay()
 	if _whirlpool_tip_pending:
 		pass
 	elif _restarted_after_accident and not manager.whirlpools.is_empty():
@@ -2266,12 +2287,18 @@ func _after_showcase() -> void:
 	if _whirlpool_tip_pending and manager.round_active:
 		_whirlpool_tip_pending = false
 		_show_whirlpool_tip()
-	if manager.level.show_tour:
+	if manager.level.show_tour and not _is_replay():
 		_tour.show_move_hint()
 
 
 func _boat_waits() -> bool:
-	return manager.level != null and manager.level.boat_waits_for_mouse
+	return manager.level != null and manager.level.boat_waits_for_mouse and not _is_replay()
+
+
+## A level already won before: played again from the map (or retried after a win), it skips the
+## teaching (title card, tour, mouse cue, first-sighting line, whirlpool tip) and the boat's wait.
+func _is_replay() -> bool:
+	return manager.level != null and int(manager.economy.best_stars.get(manager.level_number, 0)) > 0
 
 
 func _reset_late_arrival() -> void:
@@ -2462,7 +2489,7 @@ func _build_title_card() -> void:
 
 ## Levels with an opening line show it under the countdown; it stays a moment after GO, then fades.
 func _show_title_card() -> void:
-	if manager.level == null or manager.level.intro_text == "":
+	if manager.level == null or manager.level.intro_text == "" or _is_replay():
 		_title_time = -1.0
 		_title_card.visible = false
 		return
@@ -2699,6 +2726,23 @@ func _label(content: String, font_size: int, color: Color) -> Label:
 	label.add_theme_color_override("font_color", color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
+
+
+## The SHOP button stands out from the others once the shop is open: bigger gold letters in a
+## gold-rimmed, warmer pill.
+func _make_shop_button(button: Button) -> void:
+	if not manager.shop_unlocked():
+		return
+	button.add_theme_font_size_override("font_size", 19)
+	button.add_theme_color_override("font_color", GOLD)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	var fill := GameArt.BUTTON_FILL.lerp(Color(GOLD, 1.0), 0.18)
+	var normal := _style(fill, GOLD, GameArt.BUTTON_RADIUS)
+	normal.set_border_width_all(2)
+	button.add_theme_stylebox_override("normal", normal)
+	var hover := _style(fill.lightened(0.15), Color.WHITE, GameArt.BUTTON_RADIUS)
+	hover.set_border_width_all(2)
+	button.add_theme_stylebox_override("hover", hover)
 
 
 func _button(content: String, callback: Callable) -> Button:

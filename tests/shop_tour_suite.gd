@@ -133,6 +133,10 @@ func _check_full_tour() -> void:
 	_expect(not economy.owns("capacity"), "The spotlit card's BUY still cannot be clicked through the overlay")
 	# Step 3: the shop works normally.
 	await _click(_menu_node("ShopTourGotIt") as Control)
+	await _frames(40)
+	_expect(_tour() == 4 and spot.is_blocking() and spot.target == _menu_node("ShopCard_boost") and _text("ShopTourText") == "NEW: OXYGEN BOOST"
+		and _text("ShopTourNote") == "One click in a level: +15 s of air for all.", "Then the zoom moves to Oxygen Boost, new with the shop too, with half a line")
+	await _click(_menu_node("ShopTourGotIt") as Control)
 	_expect(_tour() == 3 and not spot.is_blocking() and spot.mouse_filter == Control.MOUSE_FILTER_IGNORE, "GOT IT removes the overlay")
 	_expect(spot.target == _menu_node("ShopCard_capacity") and spot.tip == null, "The tooltip goes; a gentle highlight stays on Boat Capacity")
 	await _frames(20)
@@ -157,12 +161,6 @@ func _check_full_tour() -> void:
 	_expect(_menu_node("ShopCelebration") == null and not spot.is_celebrating(), "and is gone after about five seconds")
 	await _click(_menu_node("ShopBack") as Control)
 	_expect(_menu_node("ContinueButton") != null, "BACK returns to the results screen")
-	_press("ShopButton")
-	await _frames(3)
-	_expect(_tour() == 4 and _text("ShopTourText") == "NEW: OXYGEN BOOST", "Reopening the shop: the zoom-in on the other new item, Oxygen Boost")
-	_press("ShopTourGotIt")
-	await _frames(2)
-	_press("ShopBack")
 	_press("ShopButton")
 	await _frames(3)
 	_expect(_tour() == 0 and _menu_node("ShopTourTip") == null and not _spot().is_blocking() and (_menu_node("ShopBack") as Button).has_focus(),
@@ -222,13 +220,13 @@ func _check_leave_without_buying() -> void:
 	await _frames(3)
 	_press("ShopTourNext")
 	_press("ShopTourGotIt")
+	await _pass_news()
 	_expect(_tour() == 3, "Step 3 reached")
 	await _click(_menu_node("ShopBack") as Control)
 	_expect(_menu_node("ContinueButton") != null and economy.points == points and economy.purchases.is_empty(), "BACK in step 3 leaves without buying anything")
 	_press("ShopButton")
 	await _frames(3)
-	_expect(_tour() == 4 and _text("ShopTourText") == "NEW: OXYGEN BOOST", "and the tour is not shown again (only Oxygen Boost's zoom-in)")
-	_press("ShopTourSkip")
+	_expect(_tour() == 0, "and the tour is not shown again")
 	_press("ShopBack")
 	_press("ContinueButton")
 	_expect(manager.level_number == 4, "Level 4 can be played without the upgrade")
@@ -246,7 +244,7 @@ func _check_from_map_and_short_on_points() -> void:
 	_expect(_text("ShopTourNote") == "Upgrades have levels. Each level costs more than the last, up to MAX LEVEL. The first level costs 450 LP. Win more stars to earn the rest.",
 		"Short on points: step 2 also says what is missing")
 	_press("ShopTourGotIt")
-	await _frames(3)
+	await _pass_news()
 	_expect((_menu_node("BuyButton_capacity") as Button).disabled and (_menu_node("ShopBack") as Button).has_focus(), "The UPGRADE button stays grey; BACK has the focus")
 	_press("ShopBack")
 	_expect(_menu_node("LevelGrid") != null and economy.purchases.is_empty(), "BACK returns to the map")
@@ -264,11 +262,6 @@ func _check_replay_and_restart() -> void:
 	await _play_current()
 	_deliver_everyone()
 	_expect(_menu_node("UnlockPanel") == null, "A replay of Level 3 does not announce the shop again")
-	_press("ShopButton")
-	await _frames(3)
-	_expect(_tour() == 4 and _text("ShopTourText") == "NEW: OXYGEN BOOST", "The next visit zooms in on the other new item, Oxygen Boost")
-	_press("ShopTourGotIt")
-	_press("ShopBack")
 	_press("ShopButton")
 	await _frames(3)
 	_expect(_tour() == 0, "nor show the tour")
@@ -404,6 +397,16 @@ func _click(control: Control) -> void:
 	release.button_mask = 0
 	root.push_input(release, true)
 	await process_frame
+
+
+## Clicks through the NEW items' zoom-in (after the tour's GOT IT, Oxygen Boost).
+func _pass_news() -> void:
+	await _frames(40)
+	var guard := 0
+	while _tour() == 4 and guard < 6:
+		guard += 1
+		(_menu_node("ShopTourTip").find_child("ShopTourGotIt" if _menu_node("ShopTourTip").find_child("ShopTourGotIt", true, false) != null else "ShopTourNext", true, false) as Button).pressed.emit()
+		await _frames(40)
 
 
 func _spot() -> ShopSpotlight:

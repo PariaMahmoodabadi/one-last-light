@@ -1145,6 +1145,8 @@ func _purchase_stamp(id: String) -> String:
 ## SKIP (or Esc) ends it; every item it covered counts as shown.
 var _news_queue: Array[String] = []
 var _news_total := 0
+## The first visit: after the NEW items, back to the tour's TRY step.
+var _news_then_try := false
 
 
 ## Items open in the shop that have never had their spotlight (in shop order).
@@ -1172,7 +1174,10 @@ func _show_next_new_item() -> void:
 	if _shop_tour != ShopTour.NEWS or not is_instance_valid(_shop_spot):
 		return
 	if _news_queue.is_empty():
-		_end_shop_tour()
+		if _news_then_try:
+			_enter_shop_tour_try()
+		else:
+			_end_shop_tour()
 		return
 	var id: String = _news_queue.pop_front()
 	manager.economy.spotlit.append(id)
@@ -1206,6 +1211,18 @@ func _shop_tour_next() -> void:
 func _shop_tour_got_it() -> void:
 	if _shop_tour != ShopTour.SEAT or not is_instance_valid(_shop_spot):
 		return
+	# Every other item that opened with the shop (Oxygen Boost) gets its zoom-in now, on the
+	# first visit too; then the tour's TRY step on Boat Capacity follows.
+	if not _new_shop_items().is_empty():
+		_news_then_try = true
+		_start_new_item_spotlight()
+		return
+	_enter_shop_tour_try()
+
+
+## TRY: the tooltip goes, a soft highlight stays on Boat Capacity and the shop works as always.
+func _enter_shop_tour_try() -> void:
+	_news_then_try = false
 	_shop_tour = ShopTour.TRY
 	_lock_shop_focus(false)
 	_shop_spot.focus_on(_shop_tour_card(), false)
@@ -1219,8 +1236,10 @@ func _shop_tour_got_it() -> void:
 
 func _skip_shop_tour() -> void:
 	if _shop_tour_blocking():
-		for id in _news_queue:
+		# SKIP means "seen": nothing it would still have shown comes back on the next visit.
+		for id in _new_shop_items():
 			manager.economy.spotlit.append(id)
+		_news_then_try = false
 		_news_queue.clear()
 		_end_shop_tour()
 

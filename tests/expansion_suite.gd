@@ -471,6 +471,9 @@ func _check_shop_progression() -> void:
 	_expect(int(main.get("_shop_tour")) == 1, "A first visit from the map starts the guided tour")
 	_press("ShopTourNext")
 	_press("ShopTourGotIt")
+	# Then Oxygen Boost's zoom-in (new with the shop too): GOT IT.
+	_expect(int(main.get("_shop_tour")) == 4, "Oxygen Boost gets its zoom-in on the first visit too")
+	main.call("_show_next_new_item")
 	_press("BuyButton_capacity")
 	_expect(economy.level_of("capacity") == 1 and economy.points == 50 and boat.capacity == 2, "Buying from the map works (450 points, two seats)")
 	_press("ShopBack")

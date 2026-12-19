@@ -18,7 +18,7 @@ var economy: RescueEconomy
 ## Each check function bumps this as its last line, so a script error that aborts one (and would
 ## otherwise skip its remaining checks silently) is reported as a failure.
 var sections_done: int = 0
-const SECTIONS := 7
+const SECTIONS := 8
 
 
 func _initialize() -> void:
@@ -42,6 +42,8 @@ func _run() -> void:
 	await _check_from_map_and_short_on_points()
 	await _boot()
 	await _check_replay_and_restart()
+	await _boot()
+	await _check_new_items()
 	_finish()
 
 
@@ -157,6 +159,12 @@ func _check_full_tour() -> void:
 	_expect(_menu_node("ContinueButton") != null, "BACK returns to the results screen")
 	_press("ShopButton")
 	await _frames(3)
+	_expect(_tour() == 4 and _text("ShopTourText") == "NEW: OXYGEN BOOST", "Reopening the shop: the zoom-in on the other new item, Oxygen Boost")
+	_press("ShopTourGotIt")
+	await _frames(2)
+	_press("ShopBack")
+	_press("ShopButton")
+	await _frames(3)
 	_expect(_tour() == 0 and _menu_node("ShopTourTip") == null and not _spot().is_blocking() and (_menu_node("ShopBack") as Button).has_focus(),
 		"Reopening the shop: no tour, BACK focused")
 	sections_done += 1
@@ -176,7 +184,7 @@ func _check_skip() -> void:
 	_press("ShopBack")
 	_press("ShopButton")
 	await _frames(3)
-	_expect(_tour() == 0 and _menu_node("ShopTourTip") == null, "A skipped tour does not come back")
+	_expect(_tour() != 1 and _tour() != 2 and _text("ShopTourText") != "These are your Light Points!", "A skipped tour does not come back")
 	sections_done += 1
 
 
@@ -219,7 +227,8 @@ func _check_leave_without_buying() -> void:
 	_expect(_menu_node("ContinueButton") != null and economy.points == points and economy.purchases.is_empty(), "BACK in step 3 leaves without buying anything")
 	_press("ShopButton")
 	await _frames(3)
-	_expect(_tour() == 0, "and the tour is not shown again")
+	_expect(_tour() == 4 and _text("ShopTourText") == "NEW: OXYGEN BOOST", "and the tour is not shown again (only Oxygen Boost's zoom-in)")
+	_press("ShopTourSkip")
 	_press("ShopBack")
 	_press("ContinueButton")
 	_expect(manager.level_number == 4, "Level 4 can be played without the upgrade")
@@ -257,6 +266,11 @@ func _check_replay_and_restart() -> void:
 	_expect(_menu_node("UnlockPanel") == null, "A replay of Level 3 does not announce the shop again")
 	_press("ShopButton")
 	await _frames(3)
+	_expect(_tour() == 4 and _text("ShopTourText") == "NEW: OXYGEN BOOST", "The next visit zooms in on the other new item, Oxygen Boost")
+	_press("ShopTourGotIt")
+	_press("ShopBack")
+	_press("ShopButton")
+	await _frames(3)
 	_expect(_tour() == 0, "nor show the tour")
 	_press("ShopBack")
 	# An intentional campaign restart starts over, tour included.
@@ -266,6 +280,42 @@ func _check_replay_and_restart() -> void:
 	_press("ShopButton")
 	await _frames(3)
 	_expect(_tour() == 1, "After a restart the first shop visit shows the tour again")
+	sections_done += 1
+
+
+## Every item that opens later gets the same zoom-in, once: here Boat Engine (opens with Level 5)
+## and Oxygen Boost, one after the other, each with half a line.
+func _check_new_items() -> void:
+	_open_through(5)
+	economy.shop_tour_seen = true
+	economy.spotlit.assign(["capacity"])
+	economy.points = 2000
+	main.call("_show_level_map")
+	_press("MapShopButton")
+	await _frames(3)
+	var spot := _spot()
+	_expect(_tour() == 4 and spot.is_blocking() and _text("ShopTourText") == "NEW: BOAT ENGINE" and _text("ShopTourStep") == "1 / 2",
+		"Entering the shop zooms in on the first new item (Boat Engine, 1 / 2)")
+	_expect(_text("ShopTourNote") == "A faster boat; rocks hurt the engine less.", "with half a line on what it does")
+	_expect((_menu_node("ShopCard_engine") as Control).scale.x > 1.0, "and its card is drawn bigger")
+	_press("ShopTourNext")
+	await _frames(40) # The old tooltip fades out first.
+	_expect(_text("ShopTourText") == "NEW: OXYGEN BOOST" and _text("ShopTourStep") == "2 / 2", "NEXT moves the zoom to Oxygen Boost (2 / 2) (%s, %s)" % [_text("ShopTourText"), _text("ShopTourStep")])
+	_press("ShopTourGotIt")
+	await _frames(3)
+	_expect(_tour() == 0 and not spot.is_blocking() and economy.spotlit.has("engine") and economy.spotlit.has("boost"), "GOT IT ends it; both count as shown")
+	_press("ShopBack")
+	_press("MapShopButton")
+	await _frames(3)
+	_expect(_tour() == 0, "Back in the shop: no zoom again")
+	_press("ShopBack")
+	_open_through(7)
+	_press("MapShopButton")
+	await _frames(3)
+	_expect(_tour() == 4 and _text("ShopTourText") == "NEW: LIGHTHOUSE POWER" and _text("ShopTourNote") == "Your beam reaches much further at night.",
+		"Lighthouse Power gets its zoom once Level 7 is open")
+	_press("ShopTourSkip")
+	_expect(_tour() == 0 and economy.spotlit.has("light"), "SKIP ends the zoom too")
 	sections_done += 1
 
 

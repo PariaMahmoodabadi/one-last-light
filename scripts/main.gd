@@ -194,7 +194,7 @@ var _finale_panel: Control
 var _shop_from_map: bool = false
 var _in_shop: bool = false
 ## The shop's guided first visit (see _start_shop_tour). TRY: tooltips gone, the shop works normally.
-enum ShopTour { OFF, POINTS, SEAT, TRY }
+enum ShopTour { OFF, POINTS, SEAT, TRY, NEWS }
 const SHOP_TOUR_ITEM := "capacity"
 const SHOP_TOUR_PITCH := "Upgrade Boat Capacity to rescue two people at once!"
 const SHOP_TOUR_TIERS := "Upgrades have levels. Each level costs more than the last, up to MAX LEVEL."
@@ -978,6 +978,8 @@ func _show_shop(from_map: bool = false) -> void:
 		grid.add_child(row)
 		for id in row_ids:
 			row.add_child(_shop_card(ShopCatalog.upgrade(id)))
+		# A container sets its children's scale back to 1 whenever it lays them out: grow NEW cards after.
+		row.sort_children.connect(func() -> void: _scale_new_cards.call_deferred())
 	_shop_feedback = _add_menu_label("", 13, MUTED)
 	_shop_feedback.name = "ShopFeedback"
 	_shop_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -990,6 +992,8 @@ func _show_shop(from_map: bool = false) -> void:
 	_refresh_shop_ui()
 	if not manager.economy.shop_tour_seen:
 		_start_shop_tour()
+	elif not _new_shop_items().is_empty():
+		_start_new_item_spotlight()
 	else:
 		back.grab_focus()
 
@@ -1056,7 +1060,6 @@ func _shop_card(entry: Dictionary) -> PanelContainer:
 	box.add_child(button)
 	_shop_widgets[id] = {"card": card, "button": button, "status": status, "icon": icon, "tier": tier,
 		"pips": pips, "current": current, "next": next, "header": header, "detail": detail}
-	card.resized.connect(func() -> void: card.pivot_offset = card.size * 0.5)
 	return card
 
 
@@ -1137,8 +1140,52 @@ func _purchase_stamp(id: String) -> String:
 ##   Buying is never forced: BACK leaves as usual, and buying anything ends the tour.
 ## While a tooltip is up the overlay swallows every click and no shop button can take keyboard
 ## focus, so nothing can be bought or left by accident. SKIP (or Esc) ends the tour at once.
+## --- NEW items: every item that opens later gets the same zoom-in once ------------------------
+## NEWS: one item at a time, the spotlight on its card, its name and half a line, GOT IT moves on.
+## SKIP (or Esc) ends it; every item it covered counts as shown.
+var _news_queue: Array[String] = []
+var _news_total := 0
+
+
+## Items open in the shop that have never had their spotlight (in shop order).
+func _new_shop_items() -> Array[String]:
+	var ids: Array[String] = []
+	if not manager.shop_unlocked():
+		return ids
+	for row: Array in SHOP_ROWS:
+		for id: String in row:
+			var entry := ShopCatalog.upgrade(id)
+			if int(entry["unlock_level"]) <= manager.next_level_number() and manager.economy.level_of(id) == 0 and not manager.economy.spotlit.has(id):
+				ids.append(id)
+	return ids
+
+
+func _start_new_item_spotlight() -> void:
+	_news_queue = _new_shop_items()
+	_news_total = _news_queue.size()
+	_shop_tour = ShopTour.NEWS
+	_lock_shop_focus(true)
+	_show_next_new_item()
+
+
+func _show_next_new_item() -> void:
+	if _shop_tour != ShopTour.NEWS or not is_instance_valid(_shop_spot):
+		return
+	if _news_queue.is_empty():
+		_end_shop_tour()
+		return
+	var id: String = _news_queue.pop_front()
+	manager.economy.spotlit.append(id)
+	var entry := ShopCatalog.upgrade(id)
+	_shop_spot.focus_on(_shop_widgets[id]["card"], true)
+	var number := _news_total - _news_queue.size()
+	_shop_spot.show_tip(_shop_tour_tip("NEW: " + String(entry["title"]).to_upper(), String(NEW_NOTES.get(id, entry["detail"])),
+		"GOT IT" if _news_queue.is_empty() else "NEXT", _show_next_new_item, 2 if _news_queue.is_empty() else 1, number, _news_total))
+
+
 func _start_shop_tour() -> void:
 	manager.economy.shop_tour_seen = true # Seen once it starts: leaving or skipping never brings it back.
+	manager.economy.spotlit.append(SHOP_TOUR_ITEM) # The tour itself is Boat Capacity's spotlight.
 	_shop_tour = ShopTour.POINTS
 	_lock_shop_focus(true)
 	_shop_spot.focus_on(_bank_label, true)
@@ -1172,6 +1219,9 @@ func _shop_tour_got_it() -> void:
 
 func _skip_shop_tour() -> void:
 	if _shop_tour_blocking():
+		for id in _news_queue:
+			manager.economy.spotlit.append(id)
+		_news_queue.clear()
 		_end_shop_tour()
 
 
@@ -1188,7 +1238,7 @@ func _end_shop_tour() -> void:
 
 
 func _shop_tour_blocking() -> bool:
-	return _shop_tour == ShopTour.POINTS or _shop_tour == ShopTour.SEAT
+	return _shop_tour == ShopTour.POINTS or _shop_tour == ShopTour.SEAT or _shop_tour == ShopTour.NEWS
 
 
 func _shop_tour_card() -> Control:
@@ -1208,7 +1258,7 @@ func _lock_shop_focus(locked: bool) -> void:
 
 
 ## One tooltip: a line (and an optional note), SKIP on the left, the step and NEXT / GOT IT on the right.
-func _shop_tour_tip(text: String, note: String, action: String, callback: Callable, number: int) -> PanelContainer:
+func _shop_tour_tip(text: String, note: String, action: String, callback: Callable, number: int, step_shown: int = -1, steps: int = 2) -> PanelContainer:
 	var tip := PanelContainer.new()
 	tip.name = "ShopTourTip"
 	var style := _style(ShopSpotlight.TIP_FILL, GOLD, 10)
@@ -1251,7 +1301,7 @@ func _shop_tour_tip(text: String, note: String, action: String, callback: Callab
 	skip.add_theme_stylebox_override("hover", _style(Color(1, 1, 1, 0.06), GameArt.BUTTON_BORDER, GameArt.BUTTON_RADIUS))
 	skip.add_theme_stylebox_override("pressed", _style(Color(1, 1, 1, 0.03), GameArt.BUTTON_BORDER, GameArt.BUTTON_RADIUS))
 	row.add_child(skip)
-	var step := _label("%d / 2" % number, 12, MUTED)
+	var step := _label("%d / %d" % [number if step_shown < 0 else step_shown, steps], 12, MUTED)
 	step.name = "ShopTourStep"
 	step.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	step.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1267,6 +1317,15 @@ func _shop_tour_tip(text: String, note: String, action: String, callback: Callab
 	row.add_child(forward)
 	_focus_when_ready.call_deferred(forward)
 	return tip
+
+
+## NEW cards are drawn 8 % bigger (around their centre); the others at their normal size.
+func _scale_new_cards() -> void:
+	for id in _shop_widgets:
+		var card: Control = _shop_widgets[id]["card"]
+		if is_instance_valid(card):
+			card.pivot_offset = card.size * 0.5
+			card.scale = Vector2.ONE * (1.08 if card.get_meta("fresh", false) else 1.0)
 
 
 ## A deferred grab_focus that does nothing if the step moved on before it ran.
@@ -1340,7 +1399,7 @@ func _refresh_shop_ui() -> void:
 		var detail := widgets["detail"] as Label
 		detail.text = String(NEW_NOTES.get(id, entry["detail"])) if fresh else String(entry["detail"])
 		detail.add_theme_color_override("font_color", GOLD if fresh else MUTED)
-		card.scale = Vector2.ONE * (1.06 if fresh else 1.0)
+		card.set_meta("fresh", fresh)
 		card.z_index = 1 if fresh else 0
 		button.disabled = not active
 		card.set_meta("state", "owned" if done else ("used" if reason == "used" else ("active" if active else "grey")))
@@ -1354,6 +1413,7 @@ func _refresh_shop_ui() -> void:
 		card.add_theme_stylebox_override("panel", card_style)
 		card.modulate = Color.WHITE if active or done else Color(0.62, 0.62, 0.62, 0.85)
 		(widgets["icon"] as ShopIcon).active = active or done
+	_scale_new_cards.call_deferred()
 
 
 func _show_failure() -> void:

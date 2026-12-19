@@ -169,7 +169,8 @@ func _process(delta: float) -> void:
 func _rect_of(control: Control) -> Rect2:
 	if not is_instance_valid(control):
 		return _hole
-	return Rect2(control.global_position - global_position, control.size).grow(PAD)
+	var rect := control.get_global_rect() # Includes a NEW card's larger scale.
+	return Rect2(rect.position - global_position, rect.size).grow(PAD)
 
 
 ## Beside the target if there is room (right, then left), else under it, else over it.

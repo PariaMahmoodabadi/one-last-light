@@ -198,10 +198,13 @@ func _card_reads(id: String) -> String:
 ## Opens the shop from the results screen (or the map) with the guided first visit already seen.
 func _open_shop() -> void:
 	economy.shop_tour_seen = true
+	economy.spotlit.assign(["capacity", "engine", "light", "boost", "dinghy"]) # No NEW spotlight either.
 	if _menu_node("ShopButton") != null:
 		_press("ShopButton")
 	else:
 		main.call("_show_shop")
+		if int(main.get("_shop_tour")) == 4:
+			_press("ShopTourSkip") # A NEW item's zoom-in (tests/shop_tour_suite.gd)
 
 
 ## A deliberate second purchase on the same card: past the double-click window.
@@ -357,6 +360,8 @@ func _check_shop() -> void:
 	_expect(not manager.can_shop() and (_menu_node("ShopButton") as Button).disabled and _menu_node("UnlockPanel") == null,
 		"After Level 1 the shop is still closed (Levels 1-3 teach the basics)")
 	main.call("_show_shop")
+	if int(main.get("_shop_tour")) == 4:
+		_press("ShopTourSkip") # A NEW item's zoom-in (tests/shop_tour_suite.gd)
 	_expect(_menu_node("ShopGrid") == null, "A closed shop cannot be opened")
 	_press("ContinueButton")
 	await _start()
@@ -395,6 +400,8 @@ func _check_shop() -> void:
 	await _win_level(3)
 	manager.economy.points = 400
 	main.call("_show_shop")
+	if int(main.get("_shop_tour")) == 4:
+		_press("ShopTourSkip") # A NEW item's zoom-in (tests/shop_tour_suite.gd)
 	_expect(manager.shop_status("capacity") == "points" and _card_state("capacity") == "grey" and _card_text("capacity", "Status").ends_with("Need 50 more points"),
 		"With 400 points Boat Capacity (450) is grey and says how many points are missing (%s, %s, %s)" % [manager.shop_status("capacity"), _card_state("capacity"), _card_text("capacity", "Status")])
 	manager.economy.points = 1000
@@ -415,6 +422,8 @@ func _check_shop() -> void:
 	await _win_level(4)
 	economy.points = 500
 	main.call("_show_shop")
+	if int(main.get("_shop_tour")) == 4:
+		_press("ShopTourSkip") # A NEW item's zoom-in (tests/shop_tour_suite.gd)
 	_expect(_card_state("engine") == "active" and _card_state("boost") == "active", "After Level 4 Boat Engine (450) and Oxygen Boost (500) are both affordable with 500")
 	_press("BuyButton_engine")
 	_expect(economy.points == 50 and _card_state("boost") == "grey" and (_menu_node("BuyButton_boost") as Button).disabled,
@@ -1014,8 +1023,9 @@ func _check_shop_layout() -> void:
 	_expect(clean, "Inside every card nothing overlaps, spills out or is cut off %s" % str(problems))
 	var top_rect := top.get_global_rect()
 	var bottom_rect := bottom.get_global_rect()
-	var b0 := (bottom.get_child(0) as Control).get_global_rect()
-	var b1 := (bottom.get_child(1) as Control).get_global_rect()
+	# Laid-out rects (a NEW card is drawn a little bigger around its centre; that is not layout).
+	var b0 := Rect2(bottom.global_position + (bottom.get_child(0) as Control).position, (bottom.get_child(0) as Control).size)
+	var b1 := Rect2(bottom.global_position + (bottom.get_child(1) as Control).position, (bottom.get_child(1) as Control).size)
 	_expect(bottom_rect.position.y >= top_rect.end.y and absf((b0.position.x - top_rect.position.x) - (top_rect.end.x - b1.end.x)) < 2.0,
 		"The bottom row is below the top row and centred under it")
 	var heights := true

@@ -29,6 +29,8 @@ var purchases: Array[Dictionary] = []
 ## The shop's guided first visit has been shown in this campaign (set when it starts, so leaving or
 ## skipping it never brings it back). Only reset_campaign() clears it.
 var shop_tour_seen: bool = false
+## Shop items whose NEW spotlight (zoom in, half a line) has been shown in this campaign.
+var spotlit: Array[String] = []
 
 var capacity: int:
 	get: return starting_capacity + level_of("capacity")
@@ -60,6 +62,7 @@ func reset_campaign() -> void:
 	boost_charges = 0
 	purchases.clear()
 	shop_tour_seen = false
+	spotlit.clear()
 
 
 func level_of(id: String) -> int:
